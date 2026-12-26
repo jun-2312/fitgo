@@ -1,0 +1,24 @@
+# prod 环境；公共配置见 application.yml
+spring:
+  config:
+    activate:
+      on-profile: prod
+logging:
+  level:
+    com.gs.fitgo: INFO
+    org.springframework.security: WARN
+
+# 生产启用 Secure Cookie（配合 Nginx TLS 终止）
+fitgo:
+  jwt:
+    secret: ${JWT_SECRET}       # 无默认值：漏配直接启动失败（由 ProdSecurityGuard 兜底校验）
+    cookie-secure: ${JWT_COOKIE_SECURE:true}
+  aes:
+    key: ${AES_KEY}             # 无默认值：漏配直接启动失败
+  admin:
+    phone: ${ADMIN_PHONE}          # 生产必须显式配置管理员手机号
+    password-hash: ${ADMIN_PASSWORD_HASH}  # 无默认值：漏配直接启动失败
+  sms:
+    channel: ${SMS_CHANNEL:real}   # 生产禁止 stub；真实通道需同时配 SMS_GATEWAY_URL
+    dev-code-enabled: false        # 生产恒不返回验证码明文
+

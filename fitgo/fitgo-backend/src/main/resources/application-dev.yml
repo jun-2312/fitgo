@@ -1,0 +1,21 @@
+# dev 环境；公共配置见 application.yml
+spring:
+  config:
+    activate:
+      on-profile: dev
+logging:
+  level:
+    com.gs.fitgo: DEBUG
+    org.springframework.security: INFO
+
+# 本地联调默认值：只在 dev profile 生效，生产 profile 不含任何默认密钥
+fitgo:
+  jwt:
+    secret: ${JWT_SECRET:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+  aes:
+    key: ${AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  admin:
+    password-hash: ${ADMIN_PASSWORD_HASH:$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.}
+  # 本地联调：显式打开验证码明文返回，便于 stub 通道下直接登录
+  sms:
+    dev-code-enabled: true

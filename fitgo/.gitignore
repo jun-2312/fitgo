@@ -1,0 +1,26 @@
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.iml
+
+# credentials
+.env
+.env.local
+*.pem
+*.key
+
+# backend
+fitgo-backend/target/
+*.log
+
+# frontend
+fitgo-frontend/node_modules/
+fitgo-frontend/dist/
+fitgo-frontend/.vite/
+*.local
+
+# docs archive (read-only delivery artifacts)
+交付文档/
+!docs/README.md

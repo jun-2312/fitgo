@@ -1,0 +1,30 @@
+# Local runtime / credentials / IDE
+.runtime/
+.workbuddy/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.log
+*.pem
+*.key
+
+# Build outputs
+**/node_modules/
+**/target/
+**/dist/
+**/dist-*/
+**/.vite/
+
+# Local delivery artifacts (large, regenerable)
+output/
+交付文档/
+tools/
+\*\*图/
+
+# OS / editor temp
+~$*
+*.tmp

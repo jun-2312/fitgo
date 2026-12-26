@@ -1,0 +1,43 @@
+name: Deploy to Altare
+
+# 触发条件：main 分支 CI 通过后自动部署；也可在 Actions 页手动触发
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 校验 Altare Secrets
+        run: |
+          for k in ALTARE_SSH_HOST ALTARE_SSH_PORT ALTARE_SSH_KEY; do
+            if [ -z "${!k}" ]; then echo "缺少 GitHub Secret: $k"; exit 1; fi
+          done
+        env:
+          ALTARE_SSH_HOST: ${{ secrets.ALTARE_SSH_HOST }}
+          ALTARE_SSH_PORT: ${{ secrets.ALTARE_SSH_PORT }}
+          ALTARE_SSH_KEY: ${{ secrets.ALTARE_SSH_KEY }}
+
+      - name: 配置 SSH 密钥
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$ALTARE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$ALTARE_SSH_HOST" -p "$ALTARE_SSH_PORT" >> ~/.ssh/known_hosts
+        env:
+          ALTARE_SSH_HOST: ${{ secrets.ALTARE_SSH_HOST }}
+          ALTARE_SSH_PORT: ${{ secrets.ALTARE_SSH_PORT }}
+          ALTARE_SSH_KEY: ${{ secrets.ALTARE_SSH_KEY }}
+
+      - name: 同步代码并重启 Altare 沙盒服务
+        run: |
+          ssh -p "$ALTARE_SSH_PORT" -i ~/.ssh/id_ed25519 root@"$ALTARE_SSH_HOST" \
+            'cd /opt/fitgo && bash fitgo/deploy/altare-update.sh'
+        env:
+          ALTARE_SSH_HOST: ${{ secrets.ALTARE_SSH_HOST }}
+          ALTARE_SSH_PORT: ${{ secrets.ALTARE_SSH_PORT }}

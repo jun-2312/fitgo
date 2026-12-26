@@ -1,0 +1,19 @@
+# test 环境；公共配置见 application.yml
+spring:
+  config:
+    activate:
+      on-profile: test
+logging:
+  level:
+  com.gs.fitgo: INFO
+
+# 单测/集成测试默认值（仅 test profile 生效）
+fitgo:
+  jwt:
+    secret: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+  aes:
+    key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  admin:
+    password-hash: $2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.
+  sms:
+    dev-code-enabled: false

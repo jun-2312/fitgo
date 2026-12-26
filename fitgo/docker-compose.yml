@@ -1,0 +1,114 @@
+# 健行 FitGo 单节点轻量编排：app / mysql / redis / nginx
+# 应用节点与 Nginx 同机；MySQL utf8mb4 / InnoDB / binlog ROW；Redis AOF everysec
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: fitgo-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+      - --binlog-format=ROW
+      - --innodb-buffer-pool-size=512M
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-change_me_root}
+      MYSQL_DATABASE: ${DB_NAME:-fitgo}
+      MYSQL_USER: ${DB_USER:-fitgo}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-change_me}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动按文件名顺序执行：schema.sql -> init_data.sql
+      - ./scripts/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [fitgo-net]
+
+  redis:
+    image: redis:7
+    container_name: fitgo-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks: [fitgo-net]
+
+  app:
+    build:
+      context: ./fitgo-backend
+      dockerfile: Dockerfile
+    container_name: fitgo-app
+    restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_HOST: mysql
+      DB_NAME: ${DB_NAME:-fitgo}
+      DB_USER: ${DB_USER:-fitgo}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me}
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-1800}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-604800}
+      AES_KEY: ${AES_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      OSS_ENDPOINT: ${OSS_ENDPOINT:-}
+      OSS_BUCKET: ${OSS_BUCKET:-fitgo-private}
+      OSS_ACCESS_KEY: ${OSS_ACCESS_KEY:-}
+      OSS_SECRET_KEY: ${OSS_SECRET_KEY:-}
+      OSS_UPLOAD_TTL: ${OSS_UPLOAD_TTL:-600}
+      OSS_DOWNLOAD_TTL: ${OSS_DOWNLOAD_TTL:-300}
+      SMS_CHANNEL: ${SMS_CHANNEL:-stub}
+      ADMIN_PHONE: ${ADMIN_PHONE:-13900000000}
+      JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-false}
+      FITGO_WORKER_ID: ${FITGO_WORKER_ID:-1}   # 多实例部署时每个实例必须唯一
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      OUTBOUND_TIMEOUT_MS: ${OUTBOUND_TIMEOUT_MS:-3000}
+      OUTBOUND_MAX_RETRY: ${OUTBOUND_MAX_RETRY:-3}
+      TZ: Asia/Shanghai
+    ports:
+      - "${APP_PORT:-8080}:8080"   # dev 直连调试 OpenAPI 与接口
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+    networks: [fitgo-net]
+
+  nginx:
+    image: nginx:1.24
+    container_name: fitgo-nginx
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/proxy_params.inc:/etc/nginx/proxy_params.inc:ro
+      - ./fitgo-frontend/dist:/usr/share/nginx/html:ro
+      # TLS 证书（可选）：放入 nginx/certs/ 后启用 nginx.conf 中 443 server 段
+      - ./nginx/certs:/etc/nginx/certs:ro
+    networks: [fitgo-net]
+
+volumes:
+  mysql-data:
+  redis-data:
+
+networks:
+  fitgo-net:
+    driver: bridge

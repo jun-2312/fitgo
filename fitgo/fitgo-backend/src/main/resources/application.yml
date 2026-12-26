@@ -1,0 +1,108 @@
+spring:
+  application:
+    name: fitgo
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+    default-property-inclusion: non_null
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:fitgo}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${DB_USE_SSL:false}
+    username: ${DB_USER:fitgo}
+    password: ${DB_PASSWORD:change_me}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      database: 0
+      timeout: 3s
+  servlet:
+    multipart:
+      max-file-size: 10MB
+
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200
+
+mybatis-plus:
+  type-aliases-package: com.gs.fitgo.**.domain
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      id-type: assign_id
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+# ---- 项目自定义配置（全部由环境变量注入，禁止硬编码密钥）----
+fitgo:
+  jwt:
+    # 不在公共配置给默认值：dev/test 在各自 profile 定义联调值，prod 缺失即启动失败
+    secret: ${JWT_SECRET:}
+    access-ttl: ${JWT_ACCESS_TTL:1800}       # 访问令牌 1800 s
+    refresh-ttl: ${JWT_REFRESH_TTL:604800}   # 刷新令牌 7 天
+    revoke-prefix: "fitgo:revoke:"           # fitgo:revoke:{jti}
+    cookie-secure: ${JWT_COOKIE_SECURE:false} # 生产置 true（HttpOnly + Secure + SameSite=Strict）
+  aes:
+    key: ${AES_KEY:}                          # AES-256-GCM；dev/test 在 profile 内给联调值
+  redis:
+    key-prefix: "fitgo:"
+    limit-prefix: "fitgo:limit:"              # fitgo:limit:{uri}:{uid}
+    idem-prefix: "fitgo:idem:"                # fitgo:idem:{key}
+  oss:
+    endpoint: ${OSS_ENDPOINT:}
+    bucket: ${OSS_BUCKET:fitgo-private}
+    access-key: ${OSS_ACCESS_KEY:}
+    secret-key: ${OSS_SECRET_KEY:}
+    upload-ttl: ${OSS_UPLOAD_TTL:600}         # 签名 URL 上传 10 分钟
+    download-ttl: ${OSS_DOWNLOAD_TTL:300}     # 下载 5 分钟
+    # 本地联调的真实上传目录（照片/视频落盘，按签名 URL 私有读）；生产接真实对象存储时替换
+    upload-dir: ${OSS_UPLOAD_DIR:./output/uploads}
+  sms:
+    channel: ${SMS_CHANNEL:stub}              # stub 仅用于本地/联调；生产由 ProdSecurityGuard 强制拒绝
+    # devCode 明文返回仅限本地联调显式开启，默认永远关闭，杜绝生产环境凭空拿验证码登录
+    dev-code-enabled: ${SMS_DEV_CODE:false}
+    gateway-url: ${SMS_GATEWAY_URL:}          # 真实短信网关地址，非 stub 通道必填
+  admin:
+    phone: ${ADMIN_PHONE:13900000000}         # 轻量审核后台内置账号
+    # 管理员密码哈希：公共配置留空，dev/test 在 profile 内给联调值，prod 必须配 ADMIN_PASSWORD_HASH
+    password-hash: ${ADMIN_PASSWORD_HASH:}
+  outbound:
+    connect-timeout-ms: ${OUTBOUND_TIMEOUT_MS:3000}
+    read-timeout-ms: ${OUTBOUND_TIMEOUT_MS:3000}
+    max-retry: ${OUTBOUND_MAX_RETRY:3}
+  limit:
+    capacity: 20                              # 单教练服务中学员上限（C3）
+    grant-valid-days: 90                      # 授权有效期上限
+    requests-per-minute: ${RATE_LIMIT_PER_MINUTE:120}
+  notify:
+    retain-days: ${NOTIFY_RETAIN_DAYS:90}     # 站内消息保留天数，每天凌晨清理超过保留期的历史消息
+  remind:
+    coach-idle-days: ${COACH_IDLE_DAYS:3}         # 学员连续 N 天未打卡 → 提醒教练
+    coach-no-plan-days: ${COACH_NO_PLAN_DAYS:2}   # 新关系确认 N 天未派计划 → 提醒教练
+    coach-pause-days: ${COACH_PAUSE_DAYS:7}       # 暂停持续 N 天 → 提醒教练确认恢复/解绑
+  checkin:
+    sync-deadline-ms: 5000                    # 打卡同步教练端 <= 5 s
+    grant-revoke-ms: 1000                     # 授权撤销 <= 1 s
+
+logging:
+  level:
+    root: INFO
+    com.gs.fitgo: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId}] %-5level %logger{36} - %msg%n"

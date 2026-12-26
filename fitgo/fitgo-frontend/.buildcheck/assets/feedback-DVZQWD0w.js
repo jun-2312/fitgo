@@ -1,0 +1,1 @@
+import{L as t}from"./index-C90Kt-sJ.js";const o=a=>t({url:`/students/${a}/dashboard`,method:"GET"}),d=a=>t({url:"/feedback",method:"POST",data:a}),e=a=>t({url:"/questions",method:"POST",data:a});export{e as a,o as b,d as c};

@@ -1,0 +1,1 @@
+import{L as s}from"./index-C90Kt-sJ.js";const t=e=>s({url:"/exercises",method:"GET",params:e}),a=e=>s({url:"/exercises",method:"POST",data:e}),c=(e,r=56)=>s({url:`/students/${e}/exercise-progress`,method:"GET",params:{days:r}});export{t as a,c as b,a as e};
