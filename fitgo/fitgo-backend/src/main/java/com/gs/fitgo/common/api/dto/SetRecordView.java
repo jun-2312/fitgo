@@ -19,6 +19,9 @@ public class SetRecordView {
     public Integer reps;
     public BigDecimal rpe;
     public BigDecimal estimated1Rm;
+    /** 该组实测组间歇（秒）与计时动作实际用时（秒），未记录为空。 */
+    public Integer restActualSec;
+    public Integer durationSec;
     public String occurredAt;
     /** 本次组上传的训练照片/视频 key；多张时按英文逗号分隔，未上传为空。 */
     public String photoKey;
@@ -44,6 +47,10 @@ public class SetRecordView {
     public void setRpe(BigDecimal rpe) { this.rpe = rpe; }
     public BigDecimal getEstimated1Rm() { return estimated1Rm; }
     public void setEstimated1Rm(BigDecimal estimated1Rm) { this.estimated1Rm = estimated1Rm; }
+    public Integer getRestActualSec() { return restActualSec; }
+    public void setRestActualSec(Integer v) { this.restActualSec = v; }
+    public Integer getDurationSec() { return durationSec; }
+    public void setDurationSec(Integer v) { this.durationSec = v; }
     public String getOccurredAt() { return occurredAt; }
     public void setOccurredAt(String occurredAt) { this.occurredAt = occurredAt; }
     public String getPhotoKey() { return photoKey; }

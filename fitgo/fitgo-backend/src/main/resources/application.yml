@@ -45,8 +45,10 @@ mybatis-plus:
 
 springdoc:
   api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}   # 公网生产通过 SPRINGDOC_ENABLED=false 关闭接口文档暴露
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /swagger-ui.html
 
 # ---- 项目自定义配置（全部由环境变量注入，禁止硬编码密钥）----

@@ -14,7 +14,7 @@
     <div class="card"><p class="card-title">最近 7 日执行率</p>
       <table v-if="recent.length"><thead><tr><th>日期</th><th>计划组</th><th>完成组</th><th>执行率</th><th>容量 kg</th><th>连续天数</th></tr></thead>
         <tbody><tr v-for="s in recent" :key="s.statDate"><td>{{ s.statDate }}</td><td>{{ s.plannedSets }}</td>
-          <td>{{ s.doneSets }}</td><td>{{ s.executionRate }}%</td><td>{{ s.volumeKg }}</td><td>{{ s.streakDays }}</td></tr></tbody></table>
+          <td>{{ s.doneSets }}</td><td>{{ s.plannedSets > 0 ? s.executionRate + '%' : '自由训练（无计划）' }}</td><td>{{ s.volumeKg }}</td><td>{{ s.streakDays }}</td></tr></tbody></table>
       <div class="ui-empty-inline" v-else><div class="ui-empty-icon">📊</div><div><strong>暂无打卡汇总</strong><span>完成逐组打卡后，汇总快照会同步到这里。</span></div></div>
       <div class="row mt"><button class="btn" @click="load">刷新</button></div></div>
     <div v-if="err" class="ui-notice ui-notice-error"><span class="ui-notice-icon">!</span><span>{{ err }}</span></div>

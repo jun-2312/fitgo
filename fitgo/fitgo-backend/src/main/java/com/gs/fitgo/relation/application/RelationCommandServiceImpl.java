@@ -84,18 +84,30 @@ public class RelationCommandServiceImpl implements RelationCommandService {
         if (!"STUDENT_APPLY".equals(sourceType) && !"COACH_INVITE".equals(sourceType)) {
             throw new BizException(ErrorCode.PARAM_INVALID);
         }
-        Long active = relations.selectCount(Wrappers.<GuidanceRelation>lambdaQuery()
+        LocalDateTime now = LocalDateTime.now();
+        List<GuidanceRelation> active = relations.selectList(Wrappers.<GuidanceRelation>lambdaQuery()
                 .eq(GuidanceRelation::getStudentId, studentId)
                 .in(GuidanceRelation::getRelationStatus,
                         List.of("RS_02", "RS_03", "RS_04", "RS_05", "RS_06")));
-        if (active != null && active > 0) {
-            throw new BizException(ErrorCode.STATE_CONFLICT, "已有进行中的指导关系");
+        if (active != null && !active.isEmpty()) {
+            boolean blocked = false;
+            for (GuidanceRelation old : active) {
+                // 「僵尸关系」：四项授权全部关闭后，教练看不到数据、学员又换不了教练；
+                // 在申请新指导关系时自动收口释放名额，避免状态机死锁。
+                String s = old.getRelationStatus();
+                if (("RS_04".equals(s) || "RS_05".equals(s) || "RS_06".equals(s))
+                        && countGranted(old.getRelationId()) == 0) {
+                    endZombieRelation(old, operatorId, role, now);
+                } else {
+                    blocked = true;
+                }
+            }
+            if (blocked) throw new BizException(ErrorCode.STATE_CONFLICT, "已有进行中的指导关系");
         }
         CoachView coach = coaches.find(coachId);
         if (coach == null || !"AVAILABLE".equals(coach.getServiceStatus())) {
             throw new BizException(ErrorCode.STATE_CONFLICT, "教练暂不可接收");
         }
-        LocalDateTime now = LocalDateTime.now();
         GuidanceRelation r = new GuidanceRelation();
         r.setRelationId(SnowflakeId.next());
         r.setStudentId(studentId);
@@ -290,6 +302,33 @@ public class RelationCommandServiceImpl implements RelationCommandService {
         policy.evict(relationId);
         events.publish(new GrantChangedEvent(relationId, gt, false));
         audit.log(studentId, "STUDENT", "GRANT_REVOKE", "GRANT", g.getGrantId(), "1", "0");
+        if (countGranted(relationId) == 0 && "RS_04".equals(r.getRelationStatus())) {
+            notify.pushTo(studentId, "GRANT_ALL_REVOKED",
+                    "四项数据授权已全部关闭，教练暂不可查看你的数据；如需更换教练可直接申请新指导关系");
+            notify.pushTo(r.getCoachId(), "GRANT_ALL_REVOKED", "学员已关闭全部数据授权，暂不可查看其数据");
+        }
+    }
+
+    /** 收口「授权全关但关系仍在服务中」的僵尸关系：解绑、关授权、释放名额并写审计。 */
+    private void endZombieRelation(GuidanceRelation r, Long operatorId, String role, LocalDateTime now) {
+        String from = r.getRelationStatus();
+        guardedUpdate(r, from, w -> w
+                .set(GuidanceRelation::getRelationStatus, "RS_07")
+                .set(GuidanceRelation::getEndedAt, now)
+                .set(GuidanceRelation::getEndReason, "四项数据授权全部关闭，申请新指导关系时自动结束"));
+        closePause(r.getRelationId(), now);
+        for (DataGrant g : grants.selectList(Wrappers.<DataGrant>lambdaQuery()
+                .eq(DataGrant::getRelationId, r.getRelationId()))) {
+            g.setIsGranted(0);
+            g.setRevokedAt(now);
+            g.setOperatorId(operatorId);
+            g.setUpdatedAt(now);
+            grants.updateById(g);
+            events.publish(new GrantChangedEvent(r.getRelationId(), GrantType.valueOf(g.getGrantType()), false));
+        }
+        policy.evict(r.getRelationId());
+        coaches.releaseCapacity(r.getCoachId());
+        audit.log(operatorId, role, "STATUS_CHANGE", "RELATION", r.getRelationId(), from, "RS_07");
     }
 
     @Override
@@ -503,7 +542,10 @@ public class RelationCommandServiceImpl implements RelationCommandService {
 
     private long countGranted(Long relationId) {
         Long n = grants.selectCount(Wrappers.<DataGrant>lambdaQuery()
-                .eq(DataGrant::getRelationId, relationId).eq(DataGrant::getIsGranted, 1));
+                .eq(DataGrant::getRelationId, relationId)
+                .eq(DataGrant::getIsGranted, 1)
+                .isNull(DataGrant::getRevokedAt)
+                .gt(DataGrant::getValidUntil, LocalDateTime.now()));
         return n == null ? 0 : n;
     }
 

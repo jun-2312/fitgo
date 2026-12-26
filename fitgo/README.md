@@ -101,6 +101,10 @@ cd fitgo-frontend && npm install && npm run dev
 - 教练：`13800001001`～`13800001020`（对应种子教练 1001～1020，`phone_digest` 与 `DesensitizeUtil.digest` 一致）。
 - 管理员：`13900000000`（`ADMIN_PHONE` 可覆盖）。
 
+**部署环境（`deploy/altare-*.sh`，prod profile）安全口径**：`ProdSecurityGuard` 会拒绝 `stub` 短信通道、`devCode` 回显与源码默认密钥/管理员哈希。部署脚本自动切到 `SPRING_PROFILES_ACTIVE=prod`、`SMS_CHANNEL=console`、`SMS_DEV_CODE=false`、`JWT_COOKIE_SECURE=true`，并随机生成管理员初始密码（打印一次并存到 `/opt/fitgo-data/admin-initial-password.txt`）。`console` 通道下验证码只写后端日志、不经接口返回，演示注册时用 `grep DEMO-SMS /opt/fitgo-data/logs/backend.log | tail -1` 取码。
+
+**成绩与统计口径**：明细页与成绩曲线统一按 `1–10 次且 RPE ≥ 6 且重量 > 0` 才计 `estimated1Rm`，其余组返回空并标「不计入」；自重/计时动作（重量=0）走有效次数/用时指标画进步曲线。执行率只对「当日有派发日课」的日期计算，无计划日（自由训练）不再虚报 100%，汇总与阶段报告共用同一 RPE 过滤口径。
+
 **主链路操作顺序**：学员登录 → P-02 体测 → P-04 选教练发起申请 → 教练登录 P-05 确认 → 学员 P-06 逐项授权（关系转 RS_04）→ 教练 P-08 编计划并派发 → 学员 P-09 今日任务 → P-10 逐组打卡 → P-11 汇总 / 教练 P-12 看板 → P-15 复盘 → P-17 撤销或解绑。撤销授权后教练端 ★ 接口立即返回 40901。
 
 **校验命令**（工作区根目录执行）：

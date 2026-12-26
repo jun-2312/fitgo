@@ -8,6 +8,10 @@ APP_DIR="${APP_DIR:-/opt/fitgo}"
 FITGO="$APP_DIR/fitgo"
 ENV_FILE="$DATA_DIR/fitgo.env"
 [ -f "$ENV_FILE" ] || { echo "缺少 $ENV_FILE，请先执行 altare-bootstrap.sh"; exit 1; }
+# 安全升级：旧版 dev+stub 配置自动切到 prod+console（验证码仅写后端日志，不回显）
+sed -i -E 's/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=prod/; s/^SMS_CHANNEL=.*/SMS_CHANNEL=console/; s/^JWT_COOKIE_SECURE=.*/JWT_COOKIE_SECURE=true/; s/^SMS_DEV_CODE=.*/SMS_DEV_CODE=false/; s/^SPRINGDOC_ENABLED=.*/SPRINGDOC_ENABLED=false/' "$ENV_FILE"
+grep -q '^SMS_DEV_CODE=' "$ENV_FILE" || echo 'SMS_DEV_CODE=false' >> "$ENV_FILE"
+grep -q '^SPRINGDOC_ENABLED=' "$ENV_FILE" || echo 'SPRINGDOC_ENABLED=false' >> "$ENV_FILE"
 set -a; . "$ENV_FILE"; set +a
 
 echo "==> 拉取 GitHub 最新代码"
@@ -32,12 +36,32 @@ echo "==> 构建前端与后端"
 cd "$FITGO/fitgo-frontend" && npm ci && npm run build
 cd "$FITGO/fitgo-backend" && mvn -q -B -ntp -DskipTests package
 
+echo "==> 管理员初始密码检查（公开默认哈希自动随机化）"
+DEFAULT_ADMIN_HASH='$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.'
+if [ -z "${ADMIN_PASSWORD_HASH:-}" ] || [ "$ADMIN_PASSWORD_HASH" = "$DEFAULT_ADMIN_HASH" ]; then
+  ADMIN_PASSWORD="$(openssl rand -hex 12)"
+  CRYPTO_JAR="$(find /root/.m2/repository/org/springframework/security/spring-security-crypto -name 'spring-security-crypto-*.jar' | sort -V | tail -1)"
+  JCL_JAR="$(find /root/.m2/repository/org/springframework/spring-jcl -name 'spring-jcl-*.jar' | sort -V | tail -1)"
+  ADMIN_PASSWORD_HASH="$(jshell --class-path "$CRYPTO_JAR:$JCL_JAR" -q <<EOF | sed -n 's/^HASH://p'
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+System.out.println("HASH:" + new BCryptPasswordEncoder().encode("${ADMIN_PASSWORD}"));
+/exit
+EOF
+)"
+  if [ -z "$ADMIN_PASSWORD_HASH" ]; then echo "管理员密码哈希生成失败"; exit 1; fi
+  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}|" "$ENV_FILE"
+  printf '%s\n' "$ADMIN_PASSWORD" > "$DATA_DIR/admin-initial-password.txt"
+  chmod 600 "$DATA_DIR/admin-initial-password.txt"
+  echo "    新管理员账号：${ADMIN_PHONE:-13900000000}  初始密码：${ADMIN_PASSWORD}（已存 $DATA_DIR/admin-initial-password.txt）"
+fi
+set -a; . "$ENV_FILE"; set +a
+
 echo "==> 重启后端"
 pkill -f 'fitgo-backend-0.1.0-SNAPSHOT.jar' 2>/dev/null || true
 sleep 1
 nohup java -Xms256m -Xmx1200m -Dfile.encoding=UTF-8 \
   -jar "$FITGO/fitgo-backend/target/fitgo-backend-0.1.0-SNAPSHOT.jar" \
-  --spring.profiles.active=dev --server.port=18080 > "$DATA_DIR/logs/backend.log" 2>&1 &
+  --spring.profiles.active="${SPRING_PROFILES_ACTIVE:-prod}" --server.port=18080 > "$DATA_DIR/logs/backend.log" 2>&1 &
 nginx -s reload 2>/dev/null || true
 
 for i in $(seq 1 60); do

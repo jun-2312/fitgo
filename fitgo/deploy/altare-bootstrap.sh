@@ -33,8 +33,9 @@ else
 fi
 FITGO="$APP_DIR/fitgo"
 
-echo "==> [3/7] 生成并保存运行密钥（仅首次，重启后保持不变）"
+echo "==> [3/7] 生成并保存运行密钥（仅首次；已存在的 env 自动升级为公网安全配置）"
 ENV_FILE="$DATA_DIR/fitgo.env"
+ADMIN_PWD_FILE="$DATA_DIR/admin-initial-password.txt"
 if [ ! -f "$ENV_FILE" ]; then
   : "${DB_PASSWORD:=$(openssl rand -hex 12)}"
   : "${JWT_SECRET:=$(openssl rand -base64 32)}"
@@ -49,11 +50,13 @@ DB_ROOT_PASSWORD=${DB_PASSWORD}_root
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=
-SPRING_PROFILES_ACTIVE=dev
+SPRING_PROFILES_ACTIVE=prod
 JWT_SECRET=${JWT_SECRET}
 AES_KEY=${AES_KEY}
-JWT_COOKIE_SECURE=false
-SMS_CHANNEL=stub
+JWT_COOKIE_SECURE=true
+SMS_CHANNEL=console
+SMS_DEV_CODE=false
+SPRINGDOC_ENABLED=false
 ADMIN_PHONE=${ADMIN_PHONE}
 ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
 OSS_ENDPOINT=
@@ -63,6 +66,13 @@ TZ=Asia/Shanghai
 EOF
   chmod 600 "$ENV_FILE"
   echo "    已生成 $ENV_FILE（DB_PASSWORD=$DB_PASSWORD）"
+else
+  # 旧版 dev+stub 配置平滑升级为公网安全配置（验证码只进服务端日志、关闭 Swagger、Secure Cookie）
+  sed -i -E 's/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=prod/; s/^SMS_CHANNEL=.*/SMS_CHANNEL=console/; s/^JWT_COOKIE_SECURE=.*/JWT_COOKIE_SECURE=true/' "$ENV_FILE"
+  grep -q '^SMS_DEV_CODE=' "$ENV_FILE" || echo 'SMS_DEV_CODE=false' >> "$ENV_FILE"
+  grep -q '^SPRINGDOC_ENABLED=' "$ENV_FILE" || echo 'SPRINGDOC_ENABLED=false' >> "$ENV_FILE"
+  sed -i -E 's/^SMS_DEV_CODE=.*/SMS_DEV_CODE=false/; s/^SPRINGDOC_ENABLED=.*/SPRINGDOC_ENABLED=false/' "$ENV_FILE"
+  echo "    已将已有 $ENV_FILE 升级为 prod + console（安全）配置"
 fi
 set -a; . "$ENV_FILE"; set +a
 mkdir -p "$OSS_UPLOAD_DIR"
@@ -103,12 +113,35 @@ echo "==> [6/7] 构建前端与后端"
 cd "$FITGO/fitgo-frontend" && npm ci && npm run build
 cd "$FITGO/fitgo-backend" && mvn -q -B -ntp -DskipTests package
 
+echo "==> [6.5/7] 管理员初始密码（首次或仍为公开默认哈希时随机生成）"
+DEFAULT_ADMIN_HASH='$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.'
+if [ -z "${ADMIN_PASSWORD_HASH:-}" ] || [ "$ADMIN_PASSWORD_HASH" = "$DEFAULT_ADMIN_HASH" ]; then
+  ADMIN_PASSWORD="$(openssl rand -hex 12)"
+  CRYPTO_JAR="$(find /root/.m2/repository/org/springframework/security/spring-security-crypto -name 'spring-security-crypto-*.jar' | sort -V | tail -1)"
+  JCL_JAR="$(find /root/.m2/repository/org/springframework/spring-jcl -name 'spring-jcl-*.jar' | sort -V | tail -1)"
+  ADMIN_PASSWORD_HASH="$(jshell --class-path "$CRYPTO_JAR:$JCL_JAR" -q <<EOF | sed -n 's/^HASH://p'
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+System.out.println("HASH:" + new BCryptPasswordEncoder().encode("${ADMIN_PASSWORD}"));
+/exit
+EOF
+)"
+  if [ -z "$ADMIN_PASSWORD_HASH" ]; then
+    echo "管理员密码哈希生成失败，请检查 JDK / Maven 依赖"; exit 1
+  fi
+  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}|" "$ENV_FILE"
+  printf '%s\n' "$ADMIN_PASSWORD" > "$ADMIN_PWD_FILE"
+  chmod 600 "$ADMIN_PWD_FILE"
+  echo "    已生成随机管理员初始密码，存于 $ADMIN_PWD_FILE（仅 root 可读），请登录后尽快改密"
+  echo "    管理员账号：${ADMIN_PHONE:-13900000000}  初始密码：${ADMIN_PASSWORD}"
+fi
+set -a; . "$ENV_FILE"; set +a
+
 echo "==> [7/7] 启动后端与 Nginx"
 pkill -f 'fitgo-backend-0.1.0-SNAPSHOT.jar' 2>/dev/null || true
 sleep 1
 nohup java -Xms256m -Xmx1200m -Dfile.encoding=UTF-8 \
   -jar "$FITGO/fitgo-backend/target/fitgo-backend-0.1.0-SNAPSHOT.jar" \
-  --spring.profiles.active=dev --server.port=18080 > "$DATA_DIR/logs/backend.log" 2>&1 &
+  --spring.profiles.active="${SPRING_PROFILES_ACTIVE:-prod}" --server.port=18080 > "$DATA_DIR/logs/backend.log" 2>&1 &
 
 cat > /etc/nginx/sites-available/fitgo <<EOF
 server {

@@ -19,6 +19,7 @@ import com.gs.fitgo.common.api.dto.MuscleSetStat;
 import com.gs.fitgo.common.api.dto.PhotoTimelineItem;
 import com.gs.fitgo.common.api.dto.SetRecordView;
 import com.gs.fitgo.common.api.dto.SummaryView;
+import com.gs.fitgo.common.api.dto.TrainingLoadView;
 import com.gs.fitgo.common.photo.PhotoService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,28 @@ public class CheckinQueryServiceImpl implements CheckinQueryService {
         this.summaries = summaries;
         this.sets = sets;
         this.photos = photos;
+    }
+
+    @Override
+    public TrainingLoadView trainingLoad(Long studentId, LocalDate from, LocalDate to) {
+        TrainingLoadView v = new TrainingLoadView();
+        if (studentId == null || from == null || to == null) return v;
+        LocalDateTime f = from.atStartOfDay();
+        LocalDateTime t = to.plusDays(1).atStartOfDay();
+        Map<String, Object> d = sets.durationStats(studentId, f, t);
+        Map<String, Object> r = sets.restStats(studentId, f, t);
+        v.setTotalDurationMin(intOf(d == null ? null : d.get("totalDurationMin")));
+        v.setRecordedSessions(intOf(d == null ? null : d.get("recordedSessions")));
+        v.setRestSamples(intOf(r == null ? null : r.get("restSamples")));
+        v.setAvgRestSec(intOf(r == null ? null : r.get("avgRestSec")));
+        v.setTimedSets(intOf(r == null ? null : r.get("timedSets")));
+        return v;
+    }
+
+    private static int intOf(Object o) {
+        if (o instanceof Number n) return (int) Math.round(n.doubleValue());
+        if (o == null) return 0;
+        try { return (int) Math.round(Double.parseDouble(String.valueOf(o))); } catch (RuntimeException e) { return 0; }
     }
 
     @Override
@@ -74,6 +97,7 @@ public class CheckinQueryServiceImpl implements CheckinQueryService {
         d.setLast7Days(last);
         SummaryView lv = latest(studentId);
         d.setExecutionRate(lv == null ? BigDecimal.ZERO : lv.getExecutionRate());
+        d.setFreeTraining(lv != null && lv.getPlannedSets() != null && lv.getPlannedSets() <= 0);
         d.setVolumeKg(lv == null ? BigDecimal.ZERO : lv.getVolumeKg());
         d.setStreakDays(lv == null ? 0 : lv.getStreakDays());
         return d;
@@ -97,8 +121,11 @@ public class CheckinQueryServiceImpl implements CheckinQueryService {
             v.setWeightKg(r.getWeightKg());
             v.setReps(r.getReps());
             v.setRpe(r.getRpe());
-            v.setEstimated1Rm(CheckinDomainRules.epley1Rm(r.getWeightKg(),
-                    r.getReps() == null ? 0 : r.getReps()));
+            // 与成绩进步曲线完全同口径：仅负重 >0、1~10 次、RPE ≥ 6 的正式组展示估算 1RM
+            v.setEstimated1Rm(CheckinDomainRules.isE1rmEligible(r.getWeightKg(), r.getReps(), r.getRpe())
+                    ? CheckinDomainRules.epley1Rm(r.getWeightKg(), r.getReps()) : null);
+            v.setRestActualSec(r.getRestActualSec());
+            v.setDurationSec(r.getDurationSec());
             v.setOccurredAt(r.getOccurredAt() == null ? "" : r.getOccurredAt().toString());
             List<String> photoKeys = PhotoService.splitKeys(r.getPhotoKey());
             if (!photoKeys.isEmpty()) {
@@ -151,25 +178,40 @@ public class CheckinQueryServiceImpl implements CheckinQueryService {
         if (studentId == null) return view;
 
         LocalDate from = LocalDate.now().minusDays(span - 1L);
-        List<ExerciseCurvePoint> rows = sets.exerciseCurvePoints(studentId, from.atStartOfDay(), repCap);
-        if (rows == null || rows.isEmpty()) return view;
+        LocalDateTime fromAt = from.atStartOfDay();
+        List<ExerciseCurvePoint> weighted = sets.exerciseCurvePoints(studentId, fromAt, repCap);
+        List<ExerciseCurvePoint> bodyweight = sets.bodyweightCurvePoints(studentId, fromAt);
+        if ((weighted == null || weighted.isEmpty()) && (bodyweight == null || bodyweight.isEmpty())) return view;
 
+        // 按「动作 + 指标类型」分组：负重动作按估算 1RM(kg)，自重动作按最高有效次数(次)
         Map<String, List<ExerciseCurvePoint>> byExercise = new LinkedHashMap<>();
-        for (ExerciseCurvePoint p : rows) {
+        if (weighted != null) for (ExerciseCurvePoint p : weighted) {
             if (p == null || p.getStatDate() == null || p.getExerciseName() == null
                     || p.getExerciseName().isBlank() || p.getE1rmKg() == null) continue;
-            byExercise.computeIfAbsent(p.getExerciseName(), k -> new ArrayList<>()).add(p);
+            p.setMetricType("E1RM");
+            p.setMetricValue(p.getE1rmKg());
+            byExercise.computeIfAbsent(p.getExerciseName() + "|E1RM", k -> new ArrayList<>()).add(p);
         }
+        if (bodyweight != null) for (ExerciseCurvePoint p : bodyweight) {
+            if (p == null || p.getStatDate() == null || p.getExerciseName() == null
+                    || p.getExerciseName().isBlank() || p.getMetricValue() == null) continue;
+            p.setMetricType("REPS");
+            p.setWeightKg(BigDecimal.ZERO);
+            if (p.getReps() == null) p.setReps(p.getMetricValue().intValue());
+            byExercise.computeIfAbsent(p.getExerciseName() + "|REPS", k -> new ArrayList<>()).add(p);
+        }
+
         List<ExerciseCurveExercise> list = new ArrayList<>();
         for (Map.Entry<String, List<ExerciseCurvePoint>> e : byExercise.entrySet()) {
             List<ExerciseCurvePoint> pts = e.getValue();
             pts.sort(Comparator.comparing(ExerciseCurvePoint::getStatDate));
             ExerciseCurvePoint best = pts.get(0);
             for (ExerciseCurvePoint p : pts) {
-                if (p.getE1rmKg().compareTo(best.getE1rmKg()) > 0) best = p;   // 并列时保留更早达成的那天
+                if (p.getMetricValue().compareTo(best.getMetricValue()) > 0) best = p;   // 并列时保留更早达成的那天
             }
             ExerciseCurveExercise item = new ExerciseCurveExercise();
-            item.setExerciseName(e.getKey());
+            item.setExerciseName(pts.get(0).getExerciseName());
+            item.setMetricType(pts.get(0).getMetricType());
             item.setPoints(pts);
             item.setSessions(pts.size());
             item.setFirst(pts.get(0));
@@ -178,7 +220,8 @@ public class CheckinQueryServiceImpl implements CheckinQueryService {
             list.add(item);
         }
         list.sort(Comparator.comparing((ExerciseCurveExercise c) -> c.getLatest().getStatDate()).reversed()
-                .thenComparing(ExerciseCurveExercise::getExerciseName));
+                .thenComparing(ExerciseCurveExercise::getExerciseName)
+                .thenComparing(ExerciseCurveExercise::getMetricType));
         view.setExercises(list);
         view.setTotalExercises(list.size());
         return view;

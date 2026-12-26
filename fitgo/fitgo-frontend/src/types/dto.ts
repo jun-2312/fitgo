@@ -109,6 +109,11 @@ export interface PlanAdviceDTO {
   blockWeeks: number; weeklyStepPct: number; deloadIntensityDrop: number; deloadSetCut: number
   deloadNote?: string; suggestedTrainingDays: number[]
   reasons: string[]; cautions: string[]
+  loadNote?: string
+  loadSuggestions?: Array<{
+    exerciseName: string; bestE1rmKg?: number | null; suggestedWeightKg?: number | null
+    bestReps?: number | null; note?: string
+  }>
 }
 export interface GoalBaselineDTO {
   goalType: string; targetValue?: number; expectedWeeks: number; baselineAt: string
@@ -186,12 +191,18 @@ export interface CheckinSetDTO {
   planExerciseId?: Id; exerciseName?: string
   /** 本次实际做的动作（替换/降级时填写），空=按计划动作。 */
   actualExercise?: string
+  /** 该组后实测组间歇（秒，0-1800），可选。 */
+  restActualSec?: number
+  /** 计时动作本组实际用时（秒，0-3600），可选。 */
+  durationSec?: number
 }
 export interface CheckinSubmitDTO {
   scheduleId: Id; idempotencyKey: string; sets: CheckinSetDTO[]
+  /** 本次训练总时长（分钟，1-600），可选。 */
+  durationMin?: number
 }
 export interface CheckinResultDTO {
-  sessionId: Id; recordIds: Id[]; volumeKg: number; executionRate: number
+  sessionId: Id; recordIds: Id[]; volumeKg: number; executionRate: number; plannedSets?: number
 }
 /** 训练照片/视频上传结果（POST /photos/upload）。 */
 export interface PhotoUploadDTO {
@@ -229,6 +240,8 @@ export interface SummaryResultDTO { latest: SummaryView | null; recent: SummaryV
 export interface SetRecordView {
   recordId?: Id; setNo: number; planExerciseId?: Id; actualExercise?: string; weightKg: number; reps: number; rpe: number
   estimated1Rm: number; occurredAt: string
+  /** 实测组间歇与计时动作用时（秒），未记录为空。 */
+  restActualSec?: number; durationSec?: number
   photoKey?: string; photoUrl?: string
   /** 多张凭证拆分后的 key 与签名地址（与 photoKeys 同序；单张时长度为 1） */
   photoKeys?: string[]; photoUrls?: string[]
@@ -236,6 +249,8 @@ export interface SetRecordView {
 export interface DashboardView {
   studentId: Id; executionRate: number; volumeKg: number
   streakDays: number; last7Days: SummaryView[]
+  /** 当日无派发日课（自由训练）：执行率不适用，展示「自由训练」而不是百分比。 */
+  freeTraining?: boolean
 }
 
 export interface FeedbackDTO {

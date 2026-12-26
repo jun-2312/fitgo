@@ -489,6 +489,35 @@ public class ReviewQueryServiceImpl implements ReviewQueryService {
                         : avgRpe.compareTo(BigDecimal.valueOf(7)) < 0 ? "normal" : "good"));
         v.getMetrics().add(rpeM);
 
+        // 训练时长与组间歇实测值：经 M-05 只读接口获取，用于核对训练密度、恢复是否充分
+        {
+            com.gs.fitgo.common.api.dto.TrainingLoadView load = checkins.trainingLoad(studentId, from, today);
+            if (load == null) load = new com.gs.fitgo.common.api.dto.TrainingLoadView();  // 单测 mock 或降级时按 0 处理
+            int totalMin = load.getTotalDurationMin();
+            int recorded = load.getRecordedSessions();
+            int restSamples = load.getRestSamples();
+            int avgRest = load.getAvgRestSec();
+            int perSession = recorded > 0 ? totalMin / recorded : 0;
+            String durNote = recorded == 0
+                    ? "窗口内还没有记录训练总时长。打卡时填写「本次训练时长」后，这里会统计总量与单次均值，用于核对是否超量。"
+                    : ("共 " + recorded + " 次训练记录，单次平均 " + perSession + " 分钟。"
+                    + (perSession > 120 ? "单次偏长，注意总时长过长常伴随组数堆砌与恢复不足，建议核对是否该安排减载周。"
+                    : perSession < 30 ? "单次偏短，可能是热身占比高或训练量不足，也可能是漏记，先核对记录完整性。"
+                    : "单次落在常见抗阻训练区间（约 45–90 分钟），可结合平均 RPE 与周组数一起看负荷。"));
+            v.getMetrics().add(metric("trainingDuration", "训练时长", String.valueOf(totalMin), "分钟",
+                    "窗口内已填「本次训练时长」的会话合计（学员实测），未填的会话不计入；配合平均 RPE 与周组数核对训练密度。",
+                    durNote, recorded > 0 && perSession > 120 ? "warn" : "normal"));
+            if (restSamples > 0) {
+                String restNote = "基于 " + restSamples + " 组实测组间歇。"
+                        + (avgRest < 60 ? "明显偏短，复合动作通常需要 120–180 秒、孤立动作 60–90 秒；恢复不足会让下一组次数掉得比预期快。"
+                        : avgRest > 240 ? "偏长，训练密度被拉低；若不是刻意练力量/爆发，可对照计划里的组间歇设置收紧。"
+                        : "落在常见区间，可与计划里的组间歇设置对照，看实际执行是否偏离。");
+                v.getMetrics().add(metric("restInterval", "平均组间歇", String.valueOf(avgRest), "秒",
+                        "窗口内已记录「实测组间歇」的组的平均值，未记录的不计入；用于核对计划 rest_sec 与实际恢复是否一致。",
+                        restNote, (avgRest < 60 || avgRest > 240) ? "warn" : "normal"));
+            }
+        }
+
         // 部位覆盖回答「计划安排了或实际练到的部位，有没有打卡记录」，不再拿 IN_RANGE 当分子：
         // 样本不足时所有肌群都不下判定（INSUFFICIENT），旧口径会显示 0 / N，与打卡记录明显不同步。
         int coverageBase = plannedMuscles + trainedUnplanned;

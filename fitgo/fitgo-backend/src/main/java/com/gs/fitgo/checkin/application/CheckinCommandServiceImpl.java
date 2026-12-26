@@ -88,6 +88,7 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
                 || dto.getIdempotencyKey() == null || dto.getIdempotencyKey().isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID);
         }
+        validateDuration(dto.getDurationMin());
         // 幂等：首次占位执行；重复键若首次已成功则原样回放（replayed=true），仍在处理中则报 40905 待重试
         IdempotencyGuard.Replay replay = idem.begin(dto.getIdempotencyKey());
         if (replay != null) return replay.body();
@@ -163,7 +164,7 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
                     .eq(SetRecord::getSessionId, session.getSessionId()))) {
                 total = total.add(CheckinDomainRules.volume(r.getWeightKg(), r.getReps()));
             }
-            casFinishSession(session, total.setScale(1, RoundingMode.HALF_UP), now, now);
+            casFinishSession(session, total.setScale(1, RoundingMode.HALF_UP), now, dto.getDurationMin(), now);
 
             planCommands.markCheckedIn(dto.getScheduleId());   // 日课置为已完成，不再是「待确认」
             // 一天多次打卡：按当天全部会话重算汇总，不能只按本次会话覆盖
@@ -175,6 +176,7 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
             out.put("recordIds", ids);
             out.put("volumeKg", session.getTotalVolumeKg());
             out.put("executionRate", rate);
+            out.put("plannedSets", plans.plannedSetsOnDate(studentId, trainDate));
             out.put("replayed", false);
             idem.complete(dto.getIdempotencyKey(), out);   // 失败才释放；成功把首次结果留作重放
             return out;
@@ -200,6 +202,7 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
             throw new BizException(ErrorCode.PARAM_INVALID);
         }
         if (studentId == null) throw new BizException(ErrorCode.PARAM_INVALID, "缺少学员");
+        validateDuration(dto.getDurationMin());
         LocalDate trainDate;
         try {
             trainDate = LocalDate.parse(dto.getTrainDate().trim());
@@ -273,7 +276,8 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
                     .eq(SetRecord::getSessionId, session.getSessionId()))) {
                 total = total.add(CheckinDomainRules.volume(r.getWeightKg(), r.getReps()));
             }
-            casFinishSession(session, total.setScale(1, RoundingMode.HALF_UP), base.plusHours(1), now);
+            casFinishSession(session, total.setScale(1, RoundingMode.HALF_UP), base.plusHours(1),
+                    dto.getDurationMin(), now);
 
             planCommands.markCheckedIn(scheduleId);
             BigDecimal rate = recalcSummaryForDay(studentId, trainDate, now);
@@ -306,7 +310,8 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
      * 并发提交/撤回同一日课时，只有一方能写入成功，另一方影响行数为 0 直接报 40905，
      * 事务回滚后不会留下「已删记录还被会话引用」或容量被旧值覆盖的中间态。
      */
-    private void casFinishSession(TrainingSession session, BigDecimal total, LocalDateTime endTime, LocalDateTime now) {
+    private void casFinishSession(TrainingSession session, BigDecimal total, LocalDateTime endTime,
+                                  Integer durationMin, LocalDateTime now) {
         int ver = session.getVersion() == null ? 0 : session.getVersion();
         int n = sessions.update(null, Wrappers.<TrainingSession>lambdaUpdate()
                 .eq(TrainingSession::getSessionId, session.getSessionId())
@@ -314,12 +319,15 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
                 .set(TrainingSession::getTotalVolumeKg, total)
                 .set(TrainingSession::getSessionStatus, "DONE")
                 .set(endTime != null, TrainingSession::getEndTime, endTime)
+                // 实测训练时长可选：没填不覆盖已有值，后续更正提交可以补录
+                .set(durationMin != null, TrainingSession::getDurationMin, durationMin)
                 .set(TrainingSession::getUpdatedAt, now)
                 .set(TrainingSession::getVersion, ver + 1));
         if (n <= 0) throw new BizException(ErrorCode.STATE_CONFLICT, SESSION_CONFLICT);
         session.setTotalVolumeKg(total);
         session.setSessionStatus("DONE");
         if (endTime != null) session.setEndTime(endTime);
+        if (durationMin != null) session.setDurationMin(durationMin);
         session.setUpdatedAt(now);
         session.setVersion(ver + 1);
     }
@@ -341,6 +349,8 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
             r.setWeightKg(x.getWeightKg());
             r.setReps(x.getReps());
             r.setRpe(x.getRpe());
+            r.setRestActualSec(x.getRestActualSec());
+            r.setDurationSec(x.getDurationSec());
             r.setActualExercise(x.getActualExercise() == null || x.getActualExercise().isBlank() ? null : x.getActualExercise().trim());
             r.setPhotoKey(x.getPhotoKey());
             r.setPhotoPending(x.getPhotoKey() == null ? 1 : 0); // 24 h 内可补传，文字打卡先落库
@@ -360,6 +370,8 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
         existing.setWeightKg(x.getWeightKg());
         existing.setReps(x.getReps());
         existing.setRpe(x.getRpe());
+        if (x.getRestActualSec() != null) existing.setRestActualSec(x.getRestActualSec());
+        if (x.getDurationSec() != null) existing.setDurationSec(x.getDurationSec());
         existing.setActualExercise(x.getActualExercise() == null || x.getActualExercise().isBlank() ? null : x.getActualExercise().trim());
         if (x.getPhotoKey() != null) {
             existing.setPhotoKey(x.getPhotoKey());
@@ -464,7 +476,8 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
         BigDecimal volume = agg == null || agg.get("volumeKg") == null ? BigDecimal.ZERO
                 : new BigDecimal(agg.get("volumeKg").toString()).setScale(1, RoundingMode.HALF_UP);
         int planned = plans.plannedSetsOnDate(studentId, day);
-        if (planned <= 0) planned = done;
+        // 无计划日（休息日自由训练、补交生成的历史日课）不伪造分母，执行率记 0 且 plannedSets=0，
+        // 前端按「自由训练」展示，避免 100% 的假象；有效组数/容量与阶段报告同为 RPE ≥ 6 口径。
         BigDecimal rate = planned <= 0 ? BigDecimal.ZERO
                 : BigDecimal.valueOf(done * 100L).divide(BigDecimal.valueOf(planned), 1, RoundingMode.HALF_UP)
                   .min(BigDecimal.valueOf(100));
@@ -568,9 +581,21 @@ public class CheckinCommandServiceImpl implements CheckinCommandService {
                 || x.getSetNo() < 1 || x.getSetNo() > 30) {
             throw new BizException(ErrorCode.PARAM_INVALID, "组次数据超出允许范围");
         }
+        // 实测组间歇与计时动作时长：可选，但填了就要在合理范围内，否则无法用于超量核对
+        if ((x.getRestActualSec() != null && (x.getRestActualSec() < 0 || x.getRestActualSec() > 1800))
+                || (x.getDurationSec() != null && (x.getDurationSec() < 0 || x.getDurationSec() > 3600))) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "组间歇须在 0-1800 秒，计时时长须在 0-3600 秒");
+        }
         if (x.getPhotoKey() != null) {
             String bad = PhotoService.validateKeys(x.getPhotoKey());
             if (bad != null) throw new BizException(ErrorCode.PARAM_INVALID, bad);
+        }
+    }
+
+    /** 训练总时长可选，填了必须是 1-600 分钟（10 小时上限，超出视为录入错误）。 */
+    private static void validateDuration(Integer durationMin) {
+        if (durationMin != null && (durationMin < 1 || durationMin > 600)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "训练总时长须在 1-600 分钟");
         }
     }
 }

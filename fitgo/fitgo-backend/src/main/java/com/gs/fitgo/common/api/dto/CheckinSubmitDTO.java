@@ -12,6 +12,11 @@ public class CheckinSubmitDTO {
     public Long scheduleId;
     public String idempotencyKey;
     public java.util.List<CheckinSetDTO> sets;
+    /** 本次训练总时长（分钟，1-600），可选；用于核对训练密度与是否超量。 */
+    public Integer durationMin;
+
+    public Integer getDurationMin() { return durationMin; }
+    public void setDurationMin(Integer v) { this.durationMin = v; }
 
     public Long getScheduleId() { return scheduleId; }
     public void setScheduleId(Long scheduleId) { this.scheduleId = scheduleId; }

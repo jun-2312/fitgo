@@ -6,6 +6,8 @@ import java.util.List;
 public class ExerciseCurveExercise {
 
     public String exerciseName;
+    /** 进步指标类型：E1RM / REPS；同名动作两种类型分开成两条序列。 */
+    public String metricType;
     public ExerciseCurvePoint first;
     public ExerciseCurvePoint latest;
     public ExerciseCurvePoint best;
@@ -14,6 +16,8 @@ public class ExerciseCurveExercise {
 
     public String getExerciseName() { return exerciseName; }
     public void setExerciseName(String exerciseName) { this.exerciseName = exerciseName; }
+    public String getMetricType() { return metricType; }
+    public void setMetricType(String metricType) { this.metricType = metricType; }
     public ExerciseCurvePoint getFirst() { return first; }
     public void setFirst(ExerciseCurvePoint first) { this.first = first; }
     public ExerciseCurvePoint getLatest() { return latest; }

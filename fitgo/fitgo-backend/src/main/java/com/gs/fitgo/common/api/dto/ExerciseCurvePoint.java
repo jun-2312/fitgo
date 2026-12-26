@@ -10,6 +10,10 @@ public class ExerciseCurvePoint {
     public BigDecimal e1rmKg;
     public BigDecimal weightKg;
     public Integer reps;
+    /** 进步指标类型：E1RM（负重估算 1RM，kg）/ REPS（自重动作最高有效次数，次）。 */
+    public String metricType;
+    /** 与 metricType 对应的统一指标值：E1RM 时为 e1rmKg，REPS 时为 reps。 */
+    public BigDecimal metricValue;
 
     public String getStatDate() { return statDate; }
     public void setStatDate(String statDate) { this.statDate = statDate; }
@@ -21,4 +25,8 @@ public class ExerciseCurvePoint {
     public void setWeightKg(BigDecimal weightKg) { this.weightKg = weightKg; }
     public Integer getReps() { return reps; }
     public void setReps(Integer reps) { this.reps = reps; }
+    public String getMetricType() { return metricType; }
+    public void setMetricType(String metricType) { this.metricType = metricType; }
+    public BigDecimal getMetricValue() { return metricValue; }
+    public void setMetricValue(BigDecimal metricValue) { this.metricValue = metricValue; }
 }

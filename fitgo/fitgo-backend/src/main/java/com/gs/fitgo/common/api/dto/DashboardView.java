@@ -11,6 +11,8 @@ public class DashboardView {
 
     public Long studentId;
     public BigDecimal executionRate;
+    /** 最近一次打卡日无派发计划（自由训练/补交）时为 true，执行率不适用。 */
+    public Boolean freeTraining;
     public BigDecimal volumeKg;
     public Integer streakDays;
     public java.util.List<SummaryView> last7Days;
@@ -19,6 +21,8 @@ public class DashboardView {
     public void setStudentId(Long studentId) { this.studentId = studentId; }
     public BigDecimal getExecutionRate() { return executionRate; }
     public void setExecutionRate(BigDecimal executionRate) { this.executionRate = executionRate; }
+    public Boolean getFreeTraining() { return freeTraining; }
+    public void setFreeTraining(Boolean freeTraining) { this.freeTraining = freeTraining; }
     public BigDecimal getVolumeKg() { return volumeKg; }
     public void setVolumeKg(BigDecimal volumeKg) { this.volumeKg = volumeKg; }
     public Integer getStreakDays() { return streakDays; }

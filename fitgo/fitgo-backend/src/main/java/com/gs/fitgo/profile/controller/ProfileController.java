@@ -9,6 +9,7 @@ import com.gs.fitgo.common.api.dto.PlanAdviceDTO;
 import com.gs.fitgo.common.api.dto.ProfileDTO;
 import com.gs.fitgo.common.exception.BizException;
 import com.gs.fitgo.common.exception.ErrorCode;
+import com.gs.fitgo.common.port.LoadAdviceProvider;
 import com.gs.fitgo.common.security.CurrentUserHolder;
 import com.gs.fitgo.profile.application.ProfileCommandService;
 import com.gs.fitgo.profile.application.ProfileQueryService;
@@ -25,11 +26,16 @@ import java.util.Map;
 public class ProfileController {
     private final ProfileCommandService command;
     private final ProfileQueryService query;
+    /** 可选注入：让计划建议联动学员历史成绩（依赖倒置端口，实现在下游 M-05）。 */
+    private LoadAdviceProvider loadAdvice;
 
     public ProfileController(ProfileCommandService command, ProfileQueryService query) {
         this.command = command;
         this.query = query;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLoadAdvice(LoadAdviceProvider loadAdvice) { this.loadAdvice = loadAdvice; }
 
     @Operation(summary = "API-04 提交体测记录（FR-02.1 自动生成画像标签）")
     @PutMapping("/profile/measurements")
@@ -61,6 +67,10 @@ public class ProfileController {
     public ApiResponse<PlanAdviceDTO> advice(@GrantSubject @PathVariable("sid") Long sid) {
         PlanAdviceDTO dto = query.planAdvice(sid);
         if (dto == null) throw new BizException(ErrorCode.PARAM_INVALID, "该学员还没有画像，先让学员填写体测记录");
+        if (loadAdvice != null) {
+            CurrentUserHolder.CurrentUser u = CurrentUserHolder.get();
+            loadAdvice.enrich(dto, sid, u == null ? null : u.getUserId());
+        }
         return ApiResponse.ok(dto);
     }
 

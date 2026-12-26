@@ -14,6 +14,13 @@ public final class CheckinDomainRules {
 
     private CheckinDomainRules() {}
 
+    /** Epley 1RM 有效组门槛：负重 > 0、1~E1RM_MAX_REPS 次、RPE ≥ 6；与成绩进步曲线完全同口径。 */
+    public static boolean isE1rmEligible(BigDecimal weightKg, Integer reps, BigDecimal rpe) {
+        return weightKg != null && weightKg.compareTo(BigDecimal.ZERO) > 0
+                && reps != null && reps >= 1 && reps <= E1RM_MAX_REPS
+                && rpe != null && rpe.compareTo(BigDecimal.valueOf(6)) >= 0;
+    }
+
     /** Epley 公式 1RM = w × (1 + reps / 30)，reps > 1 时有效。 */
     public static BigDecimal epley1Rm(BigDecimal weightKg, int reps) {
         if (reps <= 1 || weightKg == null) return weightKg;

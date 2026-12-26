@@ -30,6 +30,37 @@ public class PlanAdviceDTO {
     public List<String> reasons = new ArrayList<>();
     /** 需要注意的点（关节、体型、目标肌群）。 */
     public List<String> cautions = new ArrayList<>();
+    /** 基于历史最佳估算 1RM 的目标重量建议（仅在开启「打卡明细」授权时填充）。 */
+    public List<LoadSuggestion> loadSuggestions = new ArrayList<>();
+    /** 目标重量建议口径说明（或授权未开启时的提示）。 */
+    public String loadNote;
+
+    public static class LoadSuggestion {
+        public String exerciseName;
+        /** 估算 1RM（kg）；自重动作时为 null。 */
+        public BigDecimal bestE1rmKg;
+        /** 建议正式组目标重量（kg，按 70~80% 1RM 圆整到 2.5 kg）；自重动作时为 null。 */
+        public BigDecimal suggestedWeightKg;
+        /** 自重动作最近最佳有效次数；负重动作时为 null。 */
+        public Integer bestReps;
+        public String note;
+
+        public String getExerciseName() { return exerciseName; }
+        public void setExerciseName(String v) { this.exerciseName = v; }
+        public BigDecimal getBestE1rmKg() { return bestE1rmKg; }
+        public void setBestE1rmKg(BigDecimal v) { this.bestE1rmKg = v; }
+        public BigDecimal getSuggestedWeightKg() { return suggestedWeightKg; }
+        public void setSuggestedWeightKg(BigDecimal v) { this.suggestedWeightKg = v; }
+        public Integer getBestReps() { return bestReps; }
+        public void setBestReps(Integer v) { this.bestReps = v; }
+        public String getNote() { return note; }
+        public void setNote(String v) { this.note = v; }
+    }
+
+    public List<LoadSuggestion> getLoadSuggestions() { return loadSuggestions; }
+    public void setLoadSuggestions(List<LoadSuggestion> v) { this.loadSuggestions = v; }
+    public String getLoadNote() { return loadNote; }
+    public void setLoadNote(String v) { this.loadNote = v; }
 
     public Long getStudentId() { return studentId; }
     public void setStudentId(Long v) { this.studentId = v; }

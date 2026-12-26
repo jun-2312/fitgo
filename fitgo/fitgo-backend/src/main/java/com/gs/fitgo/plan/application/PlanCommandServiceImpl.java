@@ -19,6 +19,8 @@ import com.gs.fitgo.plan.domain.TrainingPlan;
 import com.gs.fitgo.plan.repository.ExerciseMapper;
 import com.gs.fitgo.plan.repository.PlanMapper;
 import com.gs.fitgo.plan.repository.ScheduleMapper;
+import com.gs.fitgo.profile.application.ProfileQueryService;
+import com.gs.fitgo.common.api.dto.ProfileDTO;
 import com.gs.fitgo.relation.application.RelationQueryService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +41,8 @@ public class PlanCommandServiceImpl implements PlanCommandService {
     private final ExerciseMapper exercises;
     private final RelationQueryService relations;
     private final NotifyService notify;
+    /** 可选注入：排课时按学员关节禁忌做软拦截提示（不替代教练判断）。 */
+    private ProfileQueryService profiles;
 
     public PlanCommandServiceImpl(PlanMapper plans, ScheduleMapper schedules, ExerciseMapper exercises,
                                   RelationQueryService relations, NotifyService notify) {
@@ -48,6 +52,9 @@ public class PlanCommandServiceImpl implements PlanCommandService {
         this.relations = relations;
         this.notify = notify;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProfiles(ProfileQueryService profiles) { this.profiles = profiles; }
 
     @Override
     @Transactional
@@ -83,6 +90,7 @@ public class PlanCommandServiceImpl implements PlanCommandService {
         out.put("versionNo", p.getVersionNo());
         out.put("scheduleCount", scheduleCount);
         out.put("trainingDays", effectiveDays);
+        out.put("jointWarnings", jointWarnings(dto.getRelationId(), dto.getWeeks() == null ? dto.getItems() : null));
         return out;
     }
 
@@ -125,6 +133,8 @@ public class PlanCommandServiceImpl implements PlanCommandService {
         out.put("versionNo", p.getVersionNo());
         out.put("scheduleCount", scheduleCount);
         out.put("trainingDays", effectiveDays);
+        out.put("jointWarnings", jointWarnings(p.getRelationId(),
+                dto == null ? null : (dto.getWeeks() == null ? dto.getItems() : null)));
         return out;
     }
 
@@ -192,6 +202,8 @@ public class PlanCommandServiceImpl implements PlanCommandService {
         out.put("versionNo", p.getVersionNo());
         out.put("scheduleCount", scheduleCount);
         out.put("trainingDays", trainingDays);
+        out.put("jointWarnings", jointWarnings(base.getRelationId(),
+                dto == null ? null : (dto.getWeeks() == null ? dto.getItems() : null)));
         return out;
     }
 
@@ -245,6 +257,18 @@ public class PlanCommandServiceImpl implements PlanCommandService {
         out.put("planId", planId);
         out.put("status", "DISPATCHED");
         out.put("scheduleCount", rows.size());
+        if (profiles != null && !rows.isEmpty()) {
+            List<Long> sids = new ArrayList<>();
+            for (DailySchedule s : rows) sids.add(s.getScheduleId());
+            java.util.Set<String> names = new java.util.LinkedHashSet<>();
+            for (PlanExercise e : exercises.selectList(Wrappers.<PlanExercise>lambdaQuery()
+                    .in(PlanExercise::getScheduleId, sids))) {
+                if (e.getExerciseName() != null) names.add(e.getExerciseName());
+            }
+            List<Map<String, Object>> checkItems = new ArrayList<>();
+            for (String n : names) checkItems.add(Map.of("exerciseName", n));
+            out.put("jointWarnings", jointWarnings(p.getRelationId(), checkItems));
+        }
         return out;
     }
 
@@ -654,6 +678,53 @@ public class PlanCommandServiceImpl implements PlanCommandService {
                     "第 1 周从 " + start + " 开始，开始日之前的星期几不可排课，请至少安排 1 个开始日当天或之后的训练日");
         }
         return kept;
+    }
+
+    /**
+     * 关节禁忌软拦截：按学员画像的严重关节标记（INJURY / POST_OP）扫描计划里的动作名，
+     * 给出可操作的替换提示，不阻断派课（最终由教练结合动作质量判断）。
+     */
+    private List<String> jointWarnings(Long relationId, List<Map<String, Object>> items) {
+        List<String> out = new ArrayList<>();
+        if (profiles == null || relationId == null || items == null || items.isEmpty()) return out;
+        RelationView r = relations.findById(relationId);
+        if (r == null) return out;
+        ProfileDTO p = profiles.coachView(r.getStudentId());
+        if (p == null || p.getJointFlags() == null || p.getJointFlags().isEmpty()) return out;
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (Map<String, Object> item : items) {
+            String n = str(item == null ? null : item.get("exerciseName"));
+            if (n != null && !n.isBlank()) names.add(n);
+        }
+        if (names.isEmpty()) return out;
+        for (Map.Entry<String, String> e : p.getJointFlags().entrySet()) {
+            boolean severe = "INJURY".equals(e.getValue()) || "POST_OP".equals(e.getValue());
+            if (!severe) continue;
+            String part = switch (e.getKey()) {
+                case "KNEE" -> "膝";
+                case "LOW_BACK" -> "腰／下背";
+                case "SHOULDER" -> "肩";
+                case "HIP" -> "髋";
+                case "ANKLE" -> "踝";
+                case "ELBOW", "WRIST" -> "肘／腕";
+                default -> "";
+            };
+            if (part.isEmpty()) continue;
+            List<String> keywords = switch (e.getKey()) {
+                case "KNEE" -> List.of("跳", "深蹲", "弓步", "开合跳", "高抬腿", "冲刺", "腿举");
+                case "LOW_BACK" -> List.of("硬拉", "早安式", "体前屈", "杠铃划船", "深蹲", "负重");
+                case "SHOULDER" -> List.of("过头", "颈后", "卧推", "推举", "双杠", "引体");
+                case "HIP", "ANKLE" -> List.of("深蹲", "弓步", "跳", "变向");
+                default -> List.of("弯举", "卧推", "推举");
+            };
+            List<String> hit = new ArrayList<>();
+            for (String name : names) for (String k : keywords) {
+                if (name.contains(k)) { hit.add(name); break; }
+            }
+            if (!hit.isEmpty()) out.add("学员「" + part + "」有诊断或术后标记，计划含高负荷动作："
+                    + String.join("、", hit) + "；建议降幅度或按画像提示替换动作，再确认派发");
+        }
+        return out;
     }
 
     private void checkRelation(Long relationId, Long coachId) {

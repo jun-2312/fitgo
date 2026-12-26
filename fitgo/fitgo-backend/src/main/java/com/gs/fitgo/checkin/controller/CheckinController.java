@@ -137,12 +137,17 @@ public class CheckinController {
         return ApiResponse.ok(plans.studentSchedules(rel, sid));
     }
 
-    @Operation(summary = "附属：教练／管理员代学员补交近 14 天内任意一天训练打卡（无日课则克隆模板日课，写审计）")
+    @Operation(summary = "附属：教练／管理员代学员补交上月 1 日至今天任意一天训练打卡（教练须 CHECKIN_DETAIL 授权，写审计）")
     @PostMapping("/students/{sid}/checkins/backfill")
     public ApiResponse<Map<String, Object>> backfill(@PathVariable("sid") Long sid,
                                                      @RequestBody CheckinBackfillDTO dto) {
         CurrentUserHolder.CurrentUser u = user();
-        resolveRelation(u, sid, null, true);
+        Long rel = resolveRelation(u, sid, null, true);
+        // 写入比读取更敏感：教练代录必须同样受「打卡明细」授权约束；管理员为运维角色直通
+        if ("COACH".equals(u.getRole()) && !grantPolicy.isGranted(rel, GrantType.CHECKIN_DETAIL)) {
+            throw new BizException(ErrorCode.GRANT_REQUIRED,
+                    "学员尚未开启「" + GrantType.CHECKIN_DETAIL.getLabel() + "」授权，无法代录打卡");
+        }
         return ApiResponse.ok(command.backfill(u.getUserId(), u.getRole(), sid, dto));
     }
 

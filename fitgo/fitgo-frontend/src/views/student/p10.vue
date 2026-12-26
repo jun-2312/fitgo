@@ -127,7 +127,10 @@
 
         <div class="set-table">
           <div class="set-row set-head-row">
-            <span>组次</span><span>重量 kg</span><span>次数</span><span>RPE</span><span></span>
+            <span>组次</span><span>重量 kg</span><span>次数</span><span>RPE</span>
+            <span title="该组后实际休息秒数，用于核对计划组间歇">间歇 s</span>
+            <span title="平板支撑等计时动作填本组实际用时，按次数记录可留空">计时 s</span>
+            <span></span>
           </div>
           <div v-for="(r, ri) in ex.rows" :key="ri" class="set-row" :class="{ filled: hasWeight(r.weightKg) }">
             <span class="set-no">第 {{ r.setNo }} 组<em v-if="r.recordId" class="saved-dot" title="这组已保存，再提交会覆盖">已存</em></span>
@@ -135,6 +138,10 @@
                    :disabled="needAck" :placeholder="ex.isBodyweight ? '自重填 0' : 'kg'" />
             <input class="input" v-model.number="r.reps" type="number" min="1" max="100" :disabled="needAck" />
             <input class="input" v-model.number="r.rpe" type="number" min="0" max="10" step="0.5" :disabled="needAck" />
+            <input class="input" v-model.number="r.restActualSec" type="number" min="0" max="1800" :disabled="needAck"
+                   :placeholder="String(ex.restSec || 90)" title="实测组间歇（秒），留空表示未记录" />
+            <input class="input" v-model.number="r.durationSec" type="number" min="0" max="3600" :disabled="needAck"
+                   placeholder="选填" title="计时动作本组实际用时（秒），如平板支撑；按次数记录可留空" />
             <button class="btn btn-ghost btn-sm" :disabled="needAck || withdrawBusy"
               :title="r.recordId ? '撤回这组已保存的打卡记录' : '从本次填写里移除这组'"
               @click="removeRow(ex, ri)">{{ r.recordId ? '撤回' : '删' }}</button>
@@ -162,9 +169,13 @@
         </div>
       </div>
 
-      <p class="field-hint">RPE 是自觉强度 1～10：7 表示「还能再做 3 次左右」，10 表示已到极限。重量留空的组不会提交。</p>
+      <p class="field-hint">RPE 是自觉强度 1～10：7 表示「还能再做 3 次左右」，10 表示已到极限。重量留空的组不会提交；「间歇 s」填实测组间歇，「计时 s」供平板支撑等计时动作填本组实际用时，都可选。</p>
       <div class="row submit-row">
         <button class="btn" :disabled="busy || !scheduleId || needAck" @click="submit">{{ busy ? '提交中…' : needAck ? '先确认接收计划' : '提交打卡' }}</button>
+        <label class="duration-field">本次训练时长
+          <input class="input" v-model.number="durationMin" type="number" min="1" max="600" :disabled="needAck" placeholder="选填" />
+          <span>分钟</span>
+        </label>
         <span class="muted">本次提交 {{ filledSets.length }} 组，预计容量 {{ volumeKg }} kg</span>
       </div>
     </template>
@@ -282,7 +293,11 @@ import type {
 } from '@/types/dto'
 import { label, ScheduleStatusLabel } from '@/types/enums'
 
-interface Row { setNo: number; weightKg: number | string | null; reps: number; rpe: number; recordId?: string }
+interface Row {
+  setNo: number; weightKg: number | string | null; reps: number; rpe: number; recordId?: string
+  /** 实测组间歇（秒）与计时动作用时（秒），可选。 */
+  restActualSec?: number | string | null; durationSec?: number | string | null
+}
 interface Ex {
   itemId: string; exerciseName: string; muscleGroup?: string
   planSets: number; planReps: number; intensityPct: number; restSec: number
@@ -317,6 +332,8 @@ const withdrawBusy = ref(false)
 const studentId = ref('')
 const trainDate = ref('')
 const mediaList = ref<MediaState[]>([])
+/** 本次训练总时长（分钟，学员实测），随打卡提交写入会话，阶段报告据此核对训练密度。 */
+const durationMin = ref<number | string | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
 const mediaBusy = ref(false)
@@ -473,6 +490,8 @@ async function prefill(r: TodayDTO) {
     row.weightKg = rec.weightKg
     row.reps = rec.reps
     row.rpe = rec.rpe
+    if (rec.restActualSec != null) row.restActualSec = rec.restActualSec
+    if (rec.durationSec != null) row.durationSec = rec.durationSec
     row.recordId = rec.recordId ? String(rec.recordId) : undefined
     if (rec.actualExercise) ex.actualExercise = rec.actualExercise
   }
@@ -502,6 +521,12 @@ function hasWeight(v: number | string | null | undefined): boolean {
   return Number.isFinite(n) && n >= 0
 }
 
+/** 实测值可选：空输入与非法值一律不提交，避免把 '' 当成 0 秒写进库。 */
+function measured(v: number | string | null | undefined): number | undefined {
+  if (v === null || v === undefined || v === '') return undefined
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined
+}
 const filledSets = computed<CheckinSetDTO[]>(() => {
   const out: CheckinSetDTO[] = []
   for (const ex of exercises.value) {
@@ -515,6 +540,8 @@ const filledSets = computed<CheckinSetDTO[]>(() => {
         planExerciseId: ex.itemId,
         exerciseName: ex.exerciseName,
         actualExercise: ex.actualExercise?.trim() || undefined,
+        restActualSec: measured(r.restActualSec),
+        durationSec: measured(r.durationSec),
       })
     }
   }
@@ -605,10 +632,13 @@ async function submit() {
   const payloadSets: CheckinSetDTO[] = photoKeys.length
     ? sets.map(s => ({ ...s, photoKey: photoKeys.join(',') }))
     : sets
+  const dm = measured(durationMin.value)
+  if (dm !== undefined && (dm < 1 || dm > 600)) { fail('训练总时长请填 1–600 分钟'); return }
   busy.value = true
   try {
-    const r = await api18({ scheduleId: scheduleId.value, idempotencyKey: idemKey, sets: payloadSets })
-    done(`打卡成功：${sets.length} 组，训练容量 ${r.volumeKg} kg，执行率 ${r.executionRate}%`)
+    const r = await api18({ scheduleId: scheduleId.value, idempotencyKey: idemKey,
+      sets: payloadSets, durationMin: dm })
+    done(`打卡成功：${sets.length} 组，训练容量 ${r.volumeKg} kg，${(r.plannedSets ?? 0) > 0 ? '执行率 ' + r.executionRate + '%' : '自由训练（当日无派发计划）'}`)
     idemKey = newKeyValue()                       // 下一批数据用新键
     mediaList.value = []                          // 凭证已随本次打卡保存
     await refreshSavedIds()                       // 重新拉取已存标记，刚提交的组可以直接撤回
@@ -859,7 +889,8 @@ onBeforeUnmount(() => {
 .guide-stop { background: #FEE2E2; color: #991B1B; }
 
 .set-table { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
-.set-row { display: grid; grid-template-columns: 76px 1fr 1fr 1fr 48px; gap: 8px; align-items: center; }
+.set-table { overflow-x: auto; }
+.set-row { display: grid; grid-template-columns: 76px 1fr 1fr 1fr 1fr 1fr 48px; gap: 8px; align-items: center; min-width: 660px; }
 .set-head-row { font-size: 12px; color: var(--fit-grey); }
 .set-row .input { margin: 0; }
 .set-row.filled .set-no { color: var(--fit-primary-dark); font-weight: 700; }
@@ -872,6 +903,8 @@ onBeforeUnmount(() => {
 .ex-actual label .muted { color: var(--fit-grey); }
 .ex-actions { gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .submit-row { margin: 4px 0 16px; align-items: center; gap: 14px; flex-wrap: wrap; }
+.duration-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fit-ink-soft); }
+.duration-field .input { width: 88px; margin: 0; }
 .field-hint { font-size: 12px; color: var(--fit-grey); margin: 0 0 10px; line-height: 1.6; }
 .file-hidden { display: none; }
 .media-actions { align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -887,7 +920,7 @@ onBeforeUnmount(() => {
 .media-name { display: block; padding: 4px 6px; font-size: 11px; color: var(--fit-grey);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
-  .set-row { grid-template-columns: 64px 1fr 1fr 1fr 40px; gap: 6px; }
+  .set-row { grid-template-columns: 64px 1fr 1fr 1fr 1fr 1fr 40px; gap: 6px; }
 }
 
 .ex-tips { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #FFF9F3; border: 1px dashed #FFD2BF; display: grid; gap: 4px; }

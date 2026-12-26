@@ -102,6 +102,19 @@
         <p class="advice-h">需要注意</p>
         <ul class="caution"><li v-for="(c, i) in advice.cautions" :key="'c' + i">{{ c }}</li></ul>
       </div>
+      <div v-if="advice.loadNote" class="advice-list">
+        <p class="advice-h">基于历史成绩的目标重量参考 <span class="muted small">（上次成绩 → 计划 → 进步曲线闭环）</span></p>
+        <p class="muted small">{{ advice.loadNote }}</p>
+        <table v-if="advice.loadSuggestions?.length" class="mt">
+          <thead><tr><th>动作</th><th>最佳估算 1RM / 次数</th><th>建议起始重量</th><th>说明</th></tr></thead>
+          <tbody><tr v-for="(s, i) in advice.loadSuggestions" :key="'l' + i">
+            <td>{{ s.exerciseName }}</td>
+            <td>{{ s.bestE1rmKg != null ? s.bestE1rmKg + ' kg' : (s.bestReps != null ? s.bestReps + ' 次' : '—') }}</td>
+            <td>{{ s.suggestedWeightKg != null ? s.suggestedWeightKg + ' kg' : (s.bestReps != null ? '目标 ' + (s.bestReps + 1) + ' 次' : '—') }}</td>
+            <td class="muted small">{{ s.note }}</td>
+          </tr></tbody>
+        </table>
+      </div>
       <div class="row mt">
         <router-link class="btn" to="/coach/plan/edit">去编制计划</router-link>
         <span class="muted">参数在编制页可逐项改写，系统不会自动套用。</span>

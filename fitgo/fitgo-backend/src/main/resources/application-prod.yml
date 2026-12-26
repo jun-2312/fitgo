@@ -19,6 +19,8 @@ fitgo:
     phone: ${ADMIN_PHONE}          # 生产必须显式配置管理员手机号
     password-hash: ${ADMIN_PASSWORD_HASH}  # 无默认值：漏配直接启动失败
   sms:
-    channel: ${SMS_CHANNEL:real}   # 生产禁止 stub；真实通道需同时配 SMS_GATEWAY_URL
+    # 生产禁止 stub；console=演示安全通道（验证码仅写服务端日志，不回显给前端）；
+    # 接入真实短信时设 real 并配置 SMS_GATEWAY_URL
+    channel: ${SMS_CHANNEL:real}
     dev-code-enabled: false        # 生产恒不返回验证码明文
 

@@ -20,6 +20,15 @@ public class CheckinSetDTO {
     public String exerciseName;
     /** 本次实际做的动作（替换/降级时填写），空=按计划动作。 */
     public String actualExercise;
+    /** 该组后实测组间歇（秒，0-1800），可选。 */
+    public Integer restActualSec;
+    /** 计时动作本组实际用时（秒，0-3600），可选；平板支撑等按次数不易体现进步的动作填此项。 */
+    public Integer durationSec;
+
+    public Integer getRestActualSec() { return restActualSec; }
+    public void setRestActualSec(Integer v) { this.restActualSec = v; }
+    public Integer getDurationSec() { return durationSec; }
+    public void setDurationSec(Integer v) { this.durationSec = v; }
 
     public Long getPlanExerciseId() { return planExerciseId; }
     public void setPlanExerciseId(Long planExerciseId) { this.planExerciseId = planExerciseId; }

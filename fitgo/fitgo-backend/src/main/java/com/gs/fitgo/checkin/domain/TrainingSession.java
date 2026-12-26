@@ -27,6 +27,9 @@ public class TrainingSession {
     private LocalDateTime endTime;
     @TableField("total_volume_kg")
     private BigDecimal totalVolumeKg;
+    /** 本次训练总时长（分钟，学员实测；NULL=未记录）。用于核对是否超量、训练密度是否合理。 */
+    @TableField("duration_min")
+    private Integer durationMin;
     @TableField("session_status")
     private String sessionStatus;
     @TableField("abandon_reason")
@@ -53,6 +56,8 @@ public class TrainingSession {
     public void setEndTime(LocalDateTime v) { this.endTime = v; }
     public BigDecimal getTotalVolumeKg() { return totalVolumeKg; }
     public void setTotalVolumeKg(BigDecimal v) { this.totalVolumeKg = v; }
+    public Integer getDurationMin() { return durationMin; }
+    public void setDurationMin(Integer v) { this.durationMin = v; }
     public String getSessionStatus() { return sessionStatus; }
     public void setSessionStatus(String v) { this.sessionStatus = v; }
     public String getAbandonReason() { return abandonReason; }

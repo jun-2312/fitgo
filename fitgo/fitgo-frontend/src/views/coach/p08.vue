@@ -217,6 +217,11 @@
       <p v-if="editingPlanId" class="edit-banner">
         正在修改草稿 v{{ editingVersionNo }}：保存会<strong>直接覆盖这一版</strong>，版本号不变。
       </p>
+      <div v-if="jointWarnings.length" class="joint-warning">
+        <b>关节禁忌提示（软拦截，不自动改动作）</b>
+        <ul><li v-for="(w, i) in jointWarnings" :key="'jw' + i">{{ w }}</li></ul>
+        <p class="muted">请结合学员画像与动作质量判断，必要时先替换动作或降幅度；派发时会再要求一次确认。</p>
+      </div>
       <div class="row mt">
         <button class="btn btn-ghost" :disabled="!canDraft" @click="draft">① 创建草稿</button>
         <button v-if="editingPlanId" class="btn" :disabled="!canDraft" @click="saveEdit">保存修改（覆盖草稿）</button>
@@ -975,6 +980,7 @@ function onSelect() {
   dispatched.value = false
   expandedId.value = ''
   detail.value = null
+  jointWarnings.value = []
   return versions()
 }
 function setPending(p: PlanVersionDTO) {
@@ -1067,7 +1073,9 @@ async function saveEdit() {
     })
     editingVersionNo.value = r.versionNo ?? editingVersionNo.value
     dispatched.value = false
-    done('草稿 v' + editingVersionNo.value + ' 已更新，含 ' + r.scheduleCount + ' 天日课' + (libMsg ? '；' + libMsg : ''))
+    captureWarnings(r)
+    done('草稿 v' + editingVersionNo.value + ' 已更新，含 ' + r.scheduleCount + ' 天日课'
+      + (libMsg ? '；' + libMsg : '') + warnSuffix())
     await versions()
     await openDetail(String(r.planId || editingPlanId.value))
   } catch (e) { fail(e) }
@@ -1092,7 +1100,9 @@ async function draft() {
     editingPlanId.value = ''
     loadedStartDate.value = startDate.value
     dispatched.value = false
-    done('草稿 v' + r.versionNo + ' 已创建（' + startDate.value + ' 开始），含 ' + (r.scheduleCount ?? 0) + ' 天日课（学员暂不可见）；确认无误后点「③ 派发日课」' + (libMsg ? '；' + libMsg : ''))
+    captureWarnings(r)
+    done('草稿 v' + r.versionNo + ' 已创建（' + startDate.value + ' 开始），含 ' + (r.scheduleCount ?? 0) + ' 天日课（学员暂不可见）；确认无误后点「③ 派发日课」'
+      + (libMsg ? '；' + libMsg : '') + warnSuffix())
     await versions()
     if (planId.value) await openDetail(planId.value)
   } catch (e) { fail(e) }
@@ -1105,7 +1115,9 @@ async function version() {
       startDate: startDate.value, weeks: payloadWeeks() })
     planId.value = String(r.planId || planId.value)
     dispatched.value = false
-    done('新版本 v' + r.versionNo + ' 已保存，含 ' + r.scheduleCount + ' 天日课；下一步点「③ 派发日课」' + (libMsg ? '；' + libMsg : ''))
+    captureWarnings(r)
+    done('新版本 v' + r.versionNo + ' 已保存，含 ' + r.scheduleCount + ' 天日课；下一步点「③ 派发日课」'
+      + (libMsg ? '；' + libMsg : '') + warnSuffix())
     await versions()
     if (planId.value) await openDetail(planId.value)
   } catch (e) { fail(e) }
@@ -1116,10 +1128,16 @@ async function fillVersion(p: PlanVersionDTO) {
   await version()
 }
 async function dispatch() {
+  // 软拦截：有严重关节标记相关动作时要教练显式二次确认，系统不自动改计划
+  if (jointWarnings.value.length
+    && !confirm('这份计划含学员关节禁忌相关的动作：\n\n' + jointWarnings.value.join('\n')
+      + '\n\n请确认已按画像调整幅度或替换动作，且判断可以派发。仍要派发吗？')) return
   try {
     const r = await api15(planId.value)
     dispatched.value = r.status === 'DISPATCHED'
-    done('派发完成：日课 ' + r.scheduleCount + ' 天已生效；学员端「今日任务／日课表」现在可见')
+    const n = captureWarnings(r)
+    done('派发完成：日课 ' + r.scheduleCount + ' 天已生效；学员端「今日任务／日课表」现在可见'
+      + (n ? `；另有 ${n} 条关节禁忌提示，请在跟进时留意` : ''))
     await versions()
   } catch (e) { fail(e) }
 }
@@ -1309,6 +1327,18 @@ onMounted(async () => {
 })
 const err = ref('')
 const ok = ref('')
+/** 后端排课时按学员画像的严重关节标记给出的软拦截提示，派发前需二次确认。 */
+const jointWarnings = ref<string[]>([])
+function captureWarnings(r: unknown): number {
+  const raw = (r as { jointWarnings?: unknown } | null)?.jointWarnings
+  jointWarnings.value = Array.isArray(raw)
+    ? raw.filter((w): w is string => typeof w === 'string' && !!w.trim()).map(w => w.trim())
+    : []
+  return jointWarnings.value.length
+}
+function warnSuffix(): string {
+  return jointWarnings.value.length ? `；另有 ${jointWarnings.value.length} 条关节禁忌提示（见上方警示条）` : ''
+}
 let toastTimer: number | undefined
 /** 结果用右下角浮层提示并自动消失，避免在长页面里看不见操作反馈。 */
 function fail(e: unknown) {
@@ -1494,6 +1524,11 @@ function done(msg: string) {
   padding: 10px 12px; border-radius: var(--fit-radius-sm); background: #FEF3F2; border: 1px solid #FDA29B;
   color: #912018; font-size: 13px; line-height: 1.6; }
 .fb-banner b { flex: none; background: #B42318; color: #fff; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; }
+.joint-warning { margin-top: 10px; padding: 10px 12px; border-radius: var(--fit-radius-sm);
+  background: #FFFAEB; border: 1px solid #FEC84B; color: #92400E; font-size: 13px; line-height: 1.65; }
+.joint-warning b { display: block; margin-bottom: 4px; color: #B54708; }
+.joint-warning ul { margin: 0 0 4px; padding-left: 18px; }
+.joint-warning .muted { font-size: 12px; margin: 0; }
 
 /* 计划模板库 */
 .tpl-save { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; margin: 8px 0; }

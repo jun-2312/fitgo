@@ -56,13 +56,14 @@ public interface CheckinMapper extends BaseMapper<SetRecord> {
                                   @Param("from") LocalDateTime from,
                                   @Param("to") LocalDateTime to);
 
-    /** 某一天该学员全部组数与容量（汇总一天多次打卡的所有训练会话）。 */
+    /** 某一天该学员有效组数与容量（RPE ≥ 6，与 muscleStats/dailyStats/阶段报告同口径，汇总一天多次会话）。 */
     @Select("""
             SELECT COUNT(*) AS doneSets,
                    COALESCE(SUM(r.weight_kg * r.reps), 0) AS volumeKg
             FROM t_set_record r
             WHERE r.student_id = #{studentId}
               AND r.occurred_at >= #{from} AND r.occurred_at < #{to}
+              AND r.rpe >= 6
             """)
     Map<String, Object> dayAggregate(@Param("studentId") Long studentId,
                                      @Param("from") LocalDateTime from,
@@ -140,6 +141,40 @@ public interface CheckinMapper extends BaseMapper<SetRecord> {
                                                  @Param("repCap") int repCap);
 
     /**
+     * 自重动作进步曲线：weight_kg = 0（引体向上、平板支撑、卷腹等自重动作）且 RPE ≥ 6，
+     * 按「日期 + 动作」取当日最高有效次数（不套用 Epley，自重以次数/时长进步衡量）。
+     */
+    @Select("""
+            SELECT t.statDate     AS statDate,
+                   t.exerciseName AS exerciseName,
+                   t.metricValue  AS metricValue,
+                   t.reps         AS reps
+            FROM (
+                SELECT DATE_FORMAT(r.occurred_at, '%Y-%m-%d') AS statDate,
+                       e.exercise_name                       AS exerciseName,
+                       CAST(MAX(r.reps) AS DECIMAL(10, 1))   AS metricValue,
+                       MAX(r.reps)                           AS reps,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY DATE(r.occurred_at), e.exercise_name
+                           ORDER BY MAX(r.reps) DESC, MAX(r.rpe) DESC
+                       ) AS rn
+                FROM t_set_record r
+                JOIN t_plan_exercise e ON e.item_id = r.plan_exercise_id
+                WHERE r.student_id = #{studentId}
+                  AND r.occurred_at >= #{from}
+                  AND e.exercise_name IS NOT NULL AND e.exercise_name <> ''
+                  AND (r.weight_kg IS NULL OR r.weight_kg = 0)
+                  AND r.reps >= 1
+                  AND r.rpe >= 6
+                GROUP BY DATE(r.occurred_at), e.exercise_name
+            ) t
+            WHERE t.rn = 1
+            ORDER BY t.statDate, t.exerciseName
+            """)
+    List<ExerciseCurvePoint> bodyweightCurvePoints(@Param("studentId") Long studentId,
+                                                   @Param("from") LocalDateTime from);
+
+    /**
      * 上次成绩：每个动作最近一个训练日（早于 before，即今天 0 点）的逐组重量 × 次数。
      * 只取最近一天，按组号排列；同动作同组多次提交取最新一条（更新覆盖）。
      */
@@ -179,4 +214,33 @@ public interface CheckinMapper extends BaseMapper<SetRecord> {
     List<LastPerformanceSetRow> lastPerformanceSets(@Param("studentId") Long studentId,
                                                    @Param("before") LocalDateTime before,
                                                    @Param("names") List<String> names);
+
+    /**
+     * 训练时长：窗口内学员实测的会话总时长与已记录会话数（未填 duration_min 的不计入）。
+     * 用于阶段报告核对训练密度与是否超量。
+     */
+    @Select("""
+            SELECT COALESCE(SUM(duration_min), 0) AS totalDurationMin,
+                   COUNT(duration_min)            AS recordedSessions
+            FROM t_training_session
+            WHERE student_id = #{studentId}
+              AND start_time >= #{from} AND start_time < #{to}
+            """)
+    Map<String, Object> durationStats(@Param("studentId") Long studentId,
+                                      @Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to);
+
+    /** 组间歇实测均值与样本数（未记录的不计入），用于核对计划 rest_sec 与实际恢复是否偏离。 */
+    @Select("""
+            SELECT COUNT(*)                            AS restSamples,
+                   COALESCE(AVG(rest_actual_sec), 0)   AS avgRestSec,
+                   SUM(CASE WHEN duration_sec IS NOT NULL THEN 1 ELSE 0 END) AS timedSets
+            FROM t_set_record
+            WHERE student_id = #{studentId}
+              AND occurred_at >= #{from} AND occurred_at < #{to}
+              AND rest_actual_sec IS NOT NULL
+            """)
+    Map<String, Object> restStats(@Param("studentId") Long studentId,
+                                  @Param("from") LocalDateTime from,
+                                  @Param("to") LocalDateTime to);
 }

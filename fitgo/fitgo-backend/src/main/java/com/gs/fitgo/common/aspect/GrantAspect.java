@@ -70,7 +70,13 @@ public class GrantAspect {
                 (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attrs != null) {
             String sid = attrs.getRequest().getParameter("sid");
-            if (sid != null && !sid.isBlank()) return Long.valueOf(sid);
+            if (sid != null && !sid.isBlank()) {
+                try {
+                    return Long.valueOf(sid.trim());
+                } catch (NumberFormatException bad) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "授权主体标识不合法");
+                }
+            }
         }
         return null;
     }

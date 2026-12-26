@@ -89,7 +89,7 @@
         </ExplainDialog>
       </div>
       <div class="report-grid">
-        <div class="report-item"><span class="report-label">执行率</span><b class="report-value">{{ board ? board.executionRate + '%' : '—' }}</b></div>
+        <div class="report-item"><span class="report-label">执行率</span><b class="report-value">{{ board ? (board.freeTraining ? '自由训练' : board.executionRate + '%') : '—' }}</b></div>
         <div class="report-item"><span class="report-label">累计容量</span><b class="report-value">{{ board ? board.volumeKg + ' kg' : '—' }}</b></div>
         <div class="report-item"><span class="report-label">连续打卡</span><b class="report-value">{{ board ? board.streakDays + ' 天' : '—' }}</b></div>
       </div>

@@ -29,6 +29,12 @@ public class SetRecord {
     private Integer reps;
     @TableField("rpe")
     private BigDecimal rpe;
+    /** 该组后实测组间歇（秒），用于核对计划 rest_sec 与实际恢复是否偏离。 */
+    @TableField("rest_actual_sec")
+    private Integer restActualSec;
+    /** 计时动作本组实际用时（秒），如平板支撑、卷腹；按次数记录时为空。 */
+    @TableField("duration_sec")
+    private Integer durationSec;
     @TableField("photo_key")
     private String photoKey;
     @TableField("photo_pending")
@@ -62,6 +68,10 @@ public class SetRecord {
     public void setReps(Integer v) { this.reps = v; }
     public BigDecimal getRpe() { return rpe; }
     public void setRpe(BigDecimal v) { this.rpe = v; }
+    public Integer getRestActualSec() { return restActualSec; }
+    public void setRestActualSec(Integer v) { this.restActualSec = v; }
+    public Integer getDurationSec() { return durationSec; }
+    public void setDurationSec(Integer v) { this.durationSec = v; }
     public String getPhotoKey() { return photoKey; }
     public void setPhotoKey(String v) { this.photoKey = v; }
     public Integer getPhotoPending() { return photoPending; }

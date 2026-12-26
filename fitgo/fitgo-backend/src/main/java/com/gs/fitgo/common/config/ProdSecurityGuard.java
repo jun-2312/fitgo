@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
 /**
  * 生产环境安全守卫：仅在 prod profile 激活时 fail-fast，杜绝弱配置带病上线。
  * <ul>
- *   <li>禁止 stub 短信通道（否则验证码明文可拿、任意手机号可登录）</li>
+ *   <li>禁止 stub 短信通道（否则验证码明文可拿、任意手机号可登录）；允许 console 演示通道，
+ *       仅把验证码写到服务端日志、不回显给前端，需服务端管理员查看日志完成演示注册</li>
  *   <li>禁止 devCode 明文回显</li>
  *   <li>禁止 JWT / AES 使用源码内的公开默认密钥</li>
  * </ul>

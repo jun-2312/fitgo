@@ -3,7 +3,7 @@
     <div class="curve-head">
       <div>
         <p class="card-title">{{ title }}</p>
-        <p class="muted small curve-sub">e1RM = 重量 × (1 + 次数 ÷ 30) · Epley 公式 · 仅统计 1–{{ repCap }} 次且 RPE ≥ 6 的正式组</p>
+        <p class="muted small curve-sub">负重动作：e1RM = 重量 × (1 + 次数 ÷ 30) · Epley 公式 · 仅 1–{{ repCap }} 次且 RPE ≥ 6；自重动作按最高有效次数进步</p>
       </div>
     </div>
 
@@ -22,17 +22,17 @@
           role="tab"
           :aria-selected="e.exerciseName === activeName"
           class="ex-chip"
-          :class="{ on: e.exerciseName === activeName }"
-          @click="activeName = e.exerciseName"
-        >{{ e.exerciseName }}</button>
+          :class="{ on: keyOf(e) === activeName }"
+          @click="activeName = keyOf(e)"
+        >{{ e.exerciseName }}{{ e.metricType === 'REPS' ? '（自重·次数）' : '' }}</button>
       </div>
 
       <template v-if="active && chart">
         <div class="curve-metrics">
           <div class="cm-item">
-            <span>最佳估算 1RM</span>
-            <b>{{ fmt1(active.best.e1rmKg) }}<i>kg</i></b>
-            <em>{{ active.best.statDate.slice(5) }} · {{ fmt1(active.best.weightKg) }} kg × {{ active.best.reps }}</em>
+            <span>{{ isReps ? '最佳有效次数' : '最佳估算 1RM' }}</span>
+            <b>{{ fmt1(active.best.metricValue) }}<i>{{ unit }}</i></b>
+            <em>{{ isReps ? `${active.best.statDate.slice(5)} · 自重最高次数` : `${active.best.statDate.slice(5)} · ${fmt1(active.best.weightKg)} kg × ${active.best.reps}` }}</em>
           </div>
           <div class="cm-item">
             <span>较首次提升</span>
@@ -47,41 +47,41 @@
         </div>
 
         <svg class="curve-svg" viewBox="0 0 680 210" role="img"
-             :aria-label="`${active.exerciseName}估算 1RM 趋势图，共 ${active.sessions} 次记录，最佳 ${fmt1(active.best.e1rmKg)} 公斤（${active.best.statDate}）`">
-          <title>{{ active.exerciseName }} 估算 1RM 趋势</title>
-          <desc>按日期展示每次训练当日最佳估算 1RM，橙色虚线标出历史最佳成绩。</desc>
+             :aria-label="`${active.exerciseName}${isReps ? '最高有效次数' : '估算 1RM'} 趋势图，共 ${active.sessions} 次记录，最佳 ${fmt1(active.best.metricValue)} ${unit}（${active.best.statDate}）`">
+          <title>{{ active.exerciseName }} {{ isReps ? '最高有效次数' : '估算 1RM' }} 趋势</title>
+          <desc>按日期展示每次训练当日最佳表现，橙色虚线标出历史最佳成绩。</desc>
           <line v-for="(g, i) in chart.grid" :key="'g' + i" x1="52" :y1="g.y" x2="666" :y2="g.y" class="c-grid" />
           <text v-for="(g, i) in chart.grid" :key="'gt' + i" x="44" :y="g.y + 4" text-anchor="end" class="c-axis">{{ g.label }}</text>
           <line x1="52" :y1="chart.bestY" x2="666" :y2="chart.bestY" class="c-best-line" />
-          <text x="664" :y="chart.bestLabelY" text-anchor="end" class="c-best-label">最佳 {{ fmt1(active.best.e1rmKg) }} kg · {{ active.best.statDate.slice(5) }}</text>
+          <text x="664" :y="chart.bestLabelY" text-anchor="end" class="c-best-label">最佳 {{ fmt1(active.best.metricValue) }} {{ unit }} · {{ active.best.statDate.slice(5) }}</text>
           <polygon :points="chart.area" class="c-area" />
           <polyline :points="chart.line" class="c-line" fill="none" />
           <template v-for="(p, i) in chart.points" :key="i">
             <template v-if="p.isBest">
               <circle :cx="p.x" :cy="p.y" r="6" class="c-dot-best">
-                <title>{{ p.date }} · {{ fmt1(p.weightKg) }} kg × {{ p.reps }} 次 → 估算 1RM {{ fmt1(p.e1rmKg) }} kg（最佳）</title>
+                <title>{{ p.date }} · {{ fmt1(p.value) }} {{ unit }}（最佳）</title>
               </circle>
               <circle :cx="p.x" :cy="p.y" r="2.2" class="c-dot-best-in" />
             </template>
             <circle v-else :cx="p.x" :cy="p.y" r="3.5" class="c-dot">
-              <title>{{ p.date }} · {{ fmt1(p.weightKg) }} kg × {{ p.reps }} 次 → 估算 1RM {{ fmt1(p.e1rmKg) }} kg</title>
+              <title>{{ p.date }} · {{ fmt1(p.value) }} {{ unit }}</title>
             </circle>
           </template>
           <text v-for="(l, i) in chart.xLabels" :key="'x' + i" :x="l.x" y="200" text-anchor="middle" class="c-axis">{{ l.text }}</text>
         </svg>
 
         <div class="curve-last">
-          <span>最近一次 {{ active.latest.statDate }} · {{ fmt1(active.latest.weightKg) }} kg × {{ active.latest.reps }} → 估算 {{ fmt1(active.latest.e1rmKg) }} kg</span>
+          <span>最近一次 {{ active.latest.statDate }} · {{ isReps ? `最高有效 ${active.latest.reps} 次` : `${fmt1(active.latest.weightKg)} kg × ${active.latest.reps} → 估算 ${fmt1(active.latest.metricValue)} kg` }}</span>
           <span v-if="coachView" class="muted small">仅作趋势参考，不替代对动作质量与恢复状态的判断</span>
         </div>
       </template>
     </template>
 
     <p v-else class="muted curve-empty">
-      还没有可用于估算 1RM 的记录。完成带重量与次数的正式组打卡（1–{{ repCap }} 次、RPE ≥ 6）后，这里会按动作画出趋势并标出最佳成绩。
+      还没有可用于绘制进步曲线的记录。完成负重正式组打卡（1–{{ repCap }} 次、RPE ≥ 6）或自重动作有效组打卡（RPE ≥ 6）后，这里会按动作画出趋势并标出最佳成绩。
     </p>
     <p class="field-hint curve-foot">
-      口径：按组计算 e1RM 后取当日最佳（同动作同日多组只保留最高估算值），超过 {{ repCap }} 次的组与 RPE &lt; 6 的热身组不纳入；曲线仅用于趋势对比，不作为极限重量测试建议。
+      口径：负重动作按组计算 e1RM 后取当日最佳（超过 {{ repCap }} 次与 RPE &lt; 6 的热身组不纳入）；自重动作（weight = 0）按当日最高有效次数衡量进步；曲线仅用于趋势对比，不作为极限重量测试建议。
     </p>
   </div>
 </template>
@@ -100,11 +100,22 @@ const props = defineProps<{
 }>()
 
 const activeName = ref('')
+function keyOf(e: { exerciseName: string; metricType?: string }): string {
+  return `${e.exerciseName}|${e.metricType || 'E1RM'}`
+}
+function valOf(p: { metricValue?: number; e1rmKg?: number | null }): number {
+  return Number(p.metricValue ?? p.e1rmKg ?? 0)
+}
+function unitOf(e: { metricType?: string } | null): string {
+  return e?.metricType === 'REPS' ? '次' : 'kg'
+}
 const active = computed(() => {
   const list = props.curve?.exercises || []
-  return list.find(e => e.exerciseName === activeName.value) || list[0] || null
+  return list.find(e => keyOf(e) === activeName.value) || list[0] || null
 })
 const repCap = computed(() => props.curve?.repCap ?? 10)
+const isReps = computed(() => active.value?.metricType === 'REPS')
+const unit = computed(() => unitOf(active.value))
 
 watch(
   () => [props.curve, props.initialExercise] as const,
@@ -116,8 +127,8 @@ watch(
       ? list.find(e => e.exerciseName === want)
         || list.find(e => e.exerciseName.includes(want) || want.includes(e.exerciseName))
       : undefined
-    if (found) { activeName.value = found.exerciseName; return }
-    if (!list.some(e => e.exerciseName === activeName.value)) activeName.value = list[0].exerciseName
+    if (found) { activeName.value = keyOf(found); return }
+    if (!list.some(e => keyOf(e) === activeName.value)) activeName.value = keyOf(list[0])
   },
   { immediate: true },
 )
@@ -134,12 +145,12 @@ function fmtTick(v: number): string {
 const delta = computed(() => {
   const a = active.value
   if (!a || a.sessions < 2) return { pct: '—', note: '至少 2 次记录后展示进步幅度' }
-  const first = Number(a.first.e1rmKg)
-  const best = Number(a.best.e1rmKg)
+  const first = valOf(a.first)
+  const best = valOf(a.best)
   if (!(first > 0)) return { pct: '—', note: '首次记录无法计算' }
   const pct = ((best - first) / first) * 100
   const sign = pct > 0 ? '+' : ''
-  return { pct: `${sign}${Math.round(pct)}%`, note: `${fmt1(first)} → ${fmt1(best)} kg（${a.first.statDate.slice(5)} 起）` }
+  return { pct: `${sign}${Math.round(pct)}%`, note: `${fmt1(first)} → ${fmt1(best)} ${unit.value}（${a.first.statDate.slice(5)} 起）` }
 })
 
 const chart = computed(() => {
@@ -149,11 +160,11 @@ const chart = computed(() => {
   const BOTTOM = 176
   const LEFT = 52
   const RIGHT = 666
-  const vals = a.points.map(p => Number(p.e1rmKg))
+  const vals = a.points.map(p => valOf(p))
   const rawMin = Math.min(...vals)
   const rawMax = Math.max(...vals)
   const span = rawMax - rawMin
-  const pad = span > 0 ? Math.max(span * 0.18, 1.5) : Math.max(rawMax * 0.05, 2)
+  const pad = span > 0 ? Math.max(span * 0.18, isReps.value ? 0.5 : 1.5) : Math.max(rawMax * 0.05, isReps.value ? 1 : 2)
   let lo = Math.floor((rawMin - pad) * 2) / 2
   let hi = Math.ceil((rawMax + pad) * 2) / 2
   if (lo < 0) lo = 0
@@ -164,18 +175,18 @@ const chart = computed(() => {
 
   const points = a.points.map((p, i) => ({
     x: Number(xOf(i).toFixed(1)),
-    y: Number(yOf(Number(p.e1rmKg)).toFixed(1)),
+    y: Number(yOf(valOf(p)).toFixed(1)),
     date: p.statDate,
-    e1rmKg: Number(p.e1rmKg),
+    value: valOf(p),
     weightKg: Number(p.weightKg),
     reps: Number(p.reps),
-    isBest: p.statDate === a.best.statDate && Number(p.e1rmKg) === Number(a.best.e1rmKg),
+    isBest: p.statDate === a.best.statDate && valOf(p) === valOf(a.best),
   }))
   const line = points.map(p => `${p.x},${p.y}`).join(' ')
   const area = `${points[0].x},${BOTTOM} ${line} ${points[points.length - 1].x},${BOTTOM}`
   const grid = [0, 1, 2, 3].map(i => {
     const v = hi - (i * (hi - lo)) / 3
-    return { y: Number(yOf(v).toFixed(1)), label: fmtTick(Math.round(v * 10) / 10) }
+    return { y: Number(yOf(v).toFixed(1)), label: fmtTick(isReps.value ? Math.round(v) : Math.round(v * 10) / 10) }
   })
   const step = n <= 7 ? 1 : Math.ceil(n / 6)
   const shown = new Set<number>()
@@ -185,7 +196,7 @@ const chart = computed(() => {
     x: points[i].x,
     text: a.points[i].statDate.slice(5),
   }))
-  const bestY = yOf(Number(a.best.e1rmKg))
+  const bestY = yOf(valOf(a.best))
   const bestLabelY = bestY - 8 < 16 ? bestY + 16 : bestY - 8
   return { points, line, area, grid, xLabels, bestY: Number(bestY.toFixed(1)), bestLabelY: Number(bestLabelY.toFixed(1)) }
 })

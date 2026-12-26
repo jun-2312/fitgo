@@ -9,6 +9,7 @@ import com.gs.fitgo.common.api.dto.MuscleSetStat;
 import com.gs.fitgo.common.api.dto.PhotoTimelineItem;
 import com.gs.fitgo.common.api.dto.SetRecordView;
 import com.gs.fitgo.common.api.dto.SummaryView;
+import com.gs.fitgo.common.api.dto.TrainingLoadView;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -39,4 +40,7 @@ public interface CheckinQueryService {
 
     /** 学员打卡照片/视频时间轴（按时间倒序，带时效签名地址）；用于身体档案页前后对比。 */
     List<PhotoTimelineItem> photoTimeline(Long studentId, int limit);
+
+    /** 训练时长与组间歇实测汇总（日期区间含首尾两天）；供阶段报告核对训练密度，不暴露明细。 */
+    TrainingLoadView trainingLoad(Long studentId, LocalDate from, LocalDate to);
 }

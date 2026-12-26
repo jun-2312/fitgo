@@ -25,6 +25,7 @@ public class HttpOutboundClient {
     private final ObjectMapper mapper = new ObjectMapper();
 
     public boolean isStub(String systemNo) {
+        // console 不是 stub：它要真正走 sendSms 把验证码写到服务端日志（但绝不回显给前端）
         return "stub".equalsIgnoreCase(smsChannel) || timeoutMs <= 0;
     }
 
@@ -34,11 +35,19 @@ public class HttpOutboundClient {
     }
 
     /**
-     * E-03 短信发送。stub 模式直接返回 true（由调用方决定是否回显 devCode）；
-     * 真实模式以 JSON POST 到网关，带超时与最多 maxRetry 次重试，任一重试成功即返回 true。
-     * 未配置网关地址时返回 false（fail-closed，绝不静默放行）。
+     * E-03 短信发送。
+     * <ul>
+     *   <li>stub：直接返回 true，仅本地联调由 devCode 开关决定是否回显；</li>
+     *   <li>console：公网演示安全模式——验证码只写后端日志（仅服务端管理员可见），
+     *       绝不通过 HTTP 响应返回，避免任意手机号凭明文验证码注册/重置密码；</li>
+     *   <li>真实网关：JSON POST，超时与最多 maxRetry 次重试；未配置网关返回 false（fail-closed）。</li>
+     * </ul>
      */
     public boolean sendSms(String phone, String code) {
+        if ("console".equalsIgnoreCase(smsChannel)) {
+            System.out.println("[DEMO-SMS] phone=" + phone + " code=" + code + "（仅服务端日志可见，不通过接口返回）");
+            return true;
+        }
         if (isStub("E-03")) return true;
         if (smsGatewayUrl == null || smsGatewayUrl.isBlank()) return false;
         HttpClient client = HttpClient.newBuilder()

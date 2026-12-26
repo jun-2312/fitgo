@@ -4,12 +4,15 @@ import { api } from '@/utils/request'
 export interface ExerciseCurvePoint {
   statDate: string
   exerciseName: string
-  e1rmKg: number
+  e1rmKg: number | null
   weightKg: number
   reps: number
+  metricType: 'E1RM' | 'REPS'
+  metricValue: number
 }
 export interface ExerciseCurveExercise {
   exerciseName: string
+  metricType: 'E1RM' | 'REPS'
   first: ExerciseCurvePoint
   latest: ExerciseCurvePoint
   best: ExerciseCurvePoint
