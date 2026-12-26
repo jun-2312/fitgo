@@ -115,19 +115,45 @@ cd "$FITGO/fitgo-backend" && mvn -q -B -ntp -DskipTests package
 
 echo "==> [6.5/7] 管理员初始密码（首次或仍为公开默认哈希时随机生成）"
 DEFAULT_ADMIN_HASH='$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.'
+# 生成 BCrypt 哈希：优先 htpasswd / python3-bcrypt，其次 jshell（含 $JAVA_HOME 绝对路径），最后 java 单文件模式。
+gen_bcrypt() {
+  local pw="$1" hash="" js="" java_bin=""
+  if command -v htpasswd >/dev/null 2>&1; then
+    hash="$(htpasswd -bnBC 10 '' "$pw" 2>/dev/null | tr -d '\r' | cut -d: -f2 || true)"
+  fi
+  if [ -z "$hash" ] && command -v python3 >/dev/null 2>&1; then
+    hash="$(python3 -c 'import bcrypt,sys;print(bcrypt.hashpw(sys.argv[1].encode(),bcrypt.gensalt(rounds=10)).decode())' "$pw" 2>/dev/null || true)"
+  fi
+  if [ -z "$hash" ]; then
+    js="$(command -v jshell 2>/dev/null || true)"
+    if [ -z "$js" ] && [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/jshell" ]; then js="$JAVA_HOME/bin/jshell"; fi
+    if [ -n "$js" ]; then
+      hash="$("$js" --class-path "$CRYPTO_JAR:$JCL_JAR" -q 2>/dev/null <<EOF | sed -n 's/^HASH://p'
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+System.out.println("HASH:" + new BCryptPasswordEncoder().encode("${pw}"));
+/exit
+EOF
+)"
+    fi
+  fi
+  if [ -z "$hash" ]; then
+    java_bin="$(command -v java 2>/dev/null || true)"
+    if [ -z "$java_bin" ] && [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then java_bin="$JAVA_HOME/bin/java"; fi
+    if [ -n "$java_bin" ]; then
+      printf 'import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;\npublic class BcHash { public static void main(String[] a){ System.out.println(new BCryptPasswordEncoder().encode(a[0])); } }\n' > /tmp/BcHash.java
+      hash="$("$java_bin" -cp "$CRYPTO_JAR:$JCL_JAR" /tmp/BcHash.java "$pw" 2>/dev/null || true)"
+    fi
+  fi
+  printf '%s' "$hash" | tr -d '\r' | grep -oE '\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}' | head -1
+}
 ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH#\'}"; ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH%\'}"
 if [ -z "${ADMIN_PASSWORD_HASH:-}" ] || [ "$ADMIN_PASSWORD_HASH" = "$DEFAULT_ADMIN_HASH" ]; then
   ADMIN_PASSWORD="$(openssl rand -hex 12)"
   CRYPTO_JAR="$(find /root/.m2/repository/org/springframework/security/spring-security-crypto -name 'spring-security-crypto-*.jar' | sort -V | tail -1)"
   JCL_JAR="$(find /root/.m2/repository/org/springframework/spring-jcl -name 'spring-jcl-*.jar' | sort -V | tail -1)"
-  ADMIN_PASSWORD_HASH="$(jshell --class-path "$CRYPTO_JAR:$JCL_JAR" -q <<EOF | sed -n 's/^HASH://p'
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-System.out.println("HASH:" + new BCryptPasswordEncoder().encode("${ADMIN_PASSWORD}"));
-/exit
-EOF
-)"
+  ADMIN_PASSWORD_HASH="$(gen_bcrypt "$ADMIN_PASSWORD")"
   if [ -z "$ADMIN_PASSWORD_HASH" ]; then
-    echo "管理员密码哈希生成失败，请检查 JDK / Maven 依赖"; exit 1
+    echo "管理员密码哈希生成失败：请先在本机生成 BCrypt 哈希，export ADMIN_PASSWORD_HASH='\$2a\$10\$...' 后重跑本脚本"; exit 1
   fi
   sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH='${ADMIN_PASSWORD_HASH}'|" "$ENV_FILE"
   printf '%s\n' "$ADMIN_PASSWORD" > "$ADMIN_PWD_FILE"
