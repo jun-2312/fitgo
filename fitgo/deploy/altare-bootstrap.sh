@@ -58,7 +58,7 @@ SMS_CHANNEL=console
 SMS_DEV_CODE=false
 SPRINGDOC_ENABLED=false
 ADMIN_PHONE=${ADMIN_PHONE}
-ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
+ADMIN_PASSWORD_HASH='${ADMIN_PASSWORD_HASH:-}'
 OSS_ENDPOINT=
 OSS_UPLOAD_DIR=${DATA_DIR}/uploads
 FITGO_WORKER_ID=1
@@ -115,6 +115,7 @@ cd "$FITGO/fitgo-backend" && mvn -q -B -ntp -DskipTests package
 
 echo "==> [6.5/7] 管理员初始密码（首次或仍为公开默认哈希时随机生成）"
 DEFAULT_ADMIN_HASH='$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.'
+ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH#\'}"; ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH%\'}"
 if [ -z "${ADMIN_PASSWORD_HASH:-}" ] || [ "$ADMIN_PASSWORD_HASH" = "$DEFAULT_ADMIN_HASH" ]; then
   ADMIN_PASSWORD="$(openssl rand -hex 12)"
   CRYPTO_JAR="$(find /root/.m2/repository/org/springframework/security/spring-security-crypto -name 'spring-security-crypto-*.jar' | sort -V | tail -1)"
@@ -128,7 +129,7 @@ EOF
   if [ -z "$ADMIN_PASSWORD_HASH" ]; then
     echo "管理员密码哈希生成失败，请检查 JDK / Maven 依赖"; exit 1
   fi
-  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}|" "$ENV_FILE"
+  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH='${ADMIN_PASSWORD_HASH}'|" "$ENV_FILE"
   printf '%s\n' "$ADMIN_PASSWORD" > "$ADMIN_PWD_FILE"
   chmod 600 "$ADMIN_PWD_FILE"
   echo "    已生成随机管理员初始密码，存于 $ADMIN_PWD_FILE（仅 root 可读），请登录后尽快改密"

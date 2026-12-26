@@ -38,6 +38,7 @@ cd "$FITGO/fitgo-backend" && mvn -q -B -ntp -DskipTests package
 
 echo "==> 管理员初始密码检查（公开默认哈希自动随机化）"
 DEFAULT_ADMIN_HASH='$2a$10$ApGnyGjS9PL0bMFbUVdZpO2VY9swNbvJ8KZ7iH4Pg/c4P49qDxQW.'
+ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH#\'}"; ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH%\'}"
 if [ -z "${ADMIN_PASSWORD_HASH:-}" ] || [ "$ADMIN_PASSWORD_HASH" = "$DEFAULT_ADMIN_HASH" ]; then
   ADMIN_PASSWORD="$(openssl rand -hex 12)"
   CRYPTO_JAR="$(find /root/.m2/repository/org/springframework/security/spring-security-crypto -name 'spring-security-crypto-*.jar' | sort -V | tail -1)"
@@ -49,7 +50,7 @@ System.out.println("HASH:" + new BCryptPasswordEncoder().encode("${ADMIN_PASSWOR
 EOF
 )"
   if [ -z "$ADMIN_PASSWORD_HASH" ]; then echo "管理员密码哈希生成失败"; exit 1; fi
-  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}|" "$ENV_FILE"
+  sed -i -E "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH='${ADMIN_PASSWORD_HASH}'|" "$ENV_FILE"
   printf '%s\n' "$ADMIN_PASSWORD" > "$DATA_DIR/admin-initial-password.txt"
   chmod 600 "$DATA_DIR/admin-initial-password.txt"
   echo "    新管理员账号：${ADMIN_PHONE:-13900000000}  初始密码：${ADMIN_PASSWORD}（已存 $DATA_DIR/admin-initial-password.txt）"
